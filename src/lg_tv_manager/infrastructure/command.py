@@ -37,17 +37,12 @@ class CommandResult:
 
 
 async def run_command(argv: list[str], timeout: float) -> CommandResult:
-    if os.name == "nt" and argv[0] == "ares-device":
-        wrapper = shutil.which("ares-device.cmd")
+    if os.name == "nt" and argv[0] in {"ares-device", "ares-install", "ares-launch"}:
+        wrapper = shutil.which(f"{argv[0]}.cmd")
         if wrapper is None:
             raise ExecutableMissing("required executable is unavailable")
         entry = (
-            Path(wrapper).parent
-            / "node_modules"
-            / "@webos-tools"
-            / "cli"
-            / "bin"
-            / "ares-device.js"
+            Path(wrapper).parent / "node_modules" / "@webos-tools" / "cli" / "bin" / f"{argv[0]}.js"
         )
         if not entry.is_file():
             raise ExecutableMissing("webOS CLI entry point is unavailable")

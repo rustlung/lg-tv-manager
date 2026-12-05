@@ -1,10 +1,41 @@
 <!doctype html>
 <html lang="ru">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>LG TV Manager</title><link rel="stylesheet" href="/static/style.css"></head>
-<body><main><h1>LG TV Manager</h1><p id="state">Загрузка…</p><dl id="info"></dl><h2>Ресурсы</h2><dl id="metrics"></dl><p id="updated"></p><h2>Процессы</h2><table><thead><tr><th>PID</th><th>Имя</th><th>RSS, KiB</th><th>VSZ, KiB</th><th>RAM, %</th></tr></thead><tbody id="processes"></tbody></table></main>
+<body><main><h1>LG TV Manager</h1><p id="state">Загрузка…</p><dl id="info"></dl><h2>Ресурсы</h2><dl id="metrics"></dl><p id="updated"></p><h2>Процессы</h2><table><thead><tr><th>PID</th><th>Имя</th><th>RSS, KiB</th><th>VSZ, KiB</th><th>RAM, %</th></tr></thead><tbody id="processes"></tbody></table><h2>Приложения</h2><p id="app-result" role="status"></p><div id="apps"></div><button id="close-all" type="button">Завершить все управляемые</button></main>
 <script>
 const interval = {{ refresh_ms }};
 let busy = false;
+let actionBusy = false;
+const labels = {running:'Запущено', stopped:'Не запущено', not_installed:'Не установлено', unknown:'Состояние неизвестно', offline:'Телевизор недоступен'};
+function renderApps(apps) {
+  const box = document.getElementById('apps'); box.replaceChildren();
+  for (const app of apps) {
+    const row = document.createElement('p');
+    const title = document.createElement('strong'); title.textContent = `${app.name}: ${labels[app.state] || app.state}`; row.append(title);
+    for (const [action, label] of [['launch','Запустить'], ['close','Завершить'], ['restart','Перезапустить'], ['switch','Переключить с освобождением памяти']]) {
+      const button = document.createElement('button'); button.type = 'button'; button.textContent = label;
+      button.disabled = actionBusy || app.state === 'offline' || app.state === 'unknown' || app.state === 'not_installed';
+      button.addEventListener('click', () => operate(`/api/v1/tv/apps/${encodeURIComponent(app.app_id)}/${action}`));
+      row.append(' ', button);
+    }
+    box.append(row);
+  }
+  document.getElementById('close-all').disabled = actionBusy || !apps.some(app => app.state === 'running');
+}
+async function operate(path) {
+  if (actionBusy) return;
+  if (path.endsWith('/close-all') && !confirm('Завершить все запущенные управляемые приложения?')) return;
+  actionBusy = true;
+  document.querySelectorAll('#apps button, #close-all').forEach(button => button.disabled = true);
+  const output = document.getElementById('app-result'); output.textContent = 'Выполняется…';
+  try {
+    const response = await fetch(path, {method:'POST', headers:{'X-LG-TV-Action':'1'}});
+    const data = await response.json();
+    output.textContent = data.results ? data.results.map(item => `${item.app_id || 'Все'}: ${item.detail}`).join('; ') : (data.error?.message || 'Ошибка');
+  } catch { output.textContent = 'Ошибка обращения к сервису'; }
+  finally { actionBusy = false; await refresh(); }
+}
+document.getElementById('close-all').addEventListener('click', () => operate('/api/v1/tv/apps/close-all'));
 function fields(id, rows) {
   const box = document.getElementById(id); box.replaceChildren();
   for (const [label, value] of rows) {
@@ -15,14 +46,15 @@ function fields(id, rows) {
   }
 }
 async function refresh() {
-  if (busy) return;
+  if (busy || actionBusy) return;
   busy = true;
   try {
-    const [statusResponse, metricsResponse, processesResponse] = await Promise.all([
-      fetch('/api/v1/tv/status'), fetch('/api/v1/tv/metrics'), fetch('/api/v1/tv/processes')
+    const [statusResponse, metricsResponse, processesResponse, appsResponse] = await Promise.all([
+      fetch('/api/v1/tv/status'), fetch('/api/v1/tv/metrics'), fetch('/api/v1/tv/processes'), fetch('/api/v1/tv/apps')
     ]);
-    if (![statusResponse, metricsResponse, processesResponse].every(r => r.ok)) throw Error('HTTP');
-    const [status, metrics, processes] = await Promise.all([statusResponse.json(), metricsResponse.json(), processesResponse.json()]);
+    if (![statusResponse, metricsResponse, processesResponse, appsResponse].every(r => r.ok)) throw Error('HTTP');
+    const [status, metrics, processes, apps] = await Promise.all([statusResponse.json(), metricsResponse.json(), processesResponse.json(), appsResponse.json()]);
+    renderApps(apps.apps);
     document.getElementById('state').textContent = status.state === 'online' ? 'Телевизор: Online' : 'Телевизор: Offline';
     fields('info', status.info ? [['Профиль CLI', status.info.device_name], ['Модель', status.info.model_name], ['webOS', status.info.webos_version], ['Прошивка', status.info.firmware_version]] : []);
     fields('metrics', metrics.is_fresh ? [

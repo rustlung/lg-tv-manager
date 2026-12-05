@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 from pydantic import Field, field_validator, model_validator
@@ -26,6 +27,24 @@ class Settings(BaseSettings):
     history_retention_seconds: int = Field(default=1800, ge=60, le=86400)
     history_max_records: int = Field(default=720, ge=10, le=10000)
     max_processes: int = Field(default=25, ge=1, le=100)
+    managed_apps: dict[str, str] = Field(
+        default_factory=lambda: {
+            "com.tbsniller.smarttwitchwebostv.m1": "SmartTwitch Legacy",
+            "kinopub.webos": "КиноПаб",
+        }
+    )
+
+    @field_validator("managed_apps")
+    @classmethod
+    def valid_managed_apps(cls, apps: dict[str, str]) -> dict[str, str]:
+        if not apps or len(apps) > 20:
+            raise ValueError("managed_apps must contain 1 to 20 applications")
+        for app_id, name in apps.items():
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", app_id):
+                raise ValueError("invalid managed App ID")
+            if app_id == "youtube.leanback.v4" or not name.strip() or len(name) > 80:
+                raise ValueError("unsupported managed application")
+        return apps
 
     @field_validator("tv_ssh_key_path", "tv_ssh_known_hosts_path", mode="before")
     @classmethod

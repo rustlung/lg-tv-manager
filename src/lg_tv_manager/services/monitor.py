@@ -186,3 +186,8 @@ class MonitorService:
         self._touch()
         await self._refresh_if_due()
         return self.history.snapshot(datetime.now(UTC))
+
+    async def refresh_after_action(self) -> None:
+        self._touch()
+        self._last_attempt = 0.0
+        await self._refresh_if_due()
