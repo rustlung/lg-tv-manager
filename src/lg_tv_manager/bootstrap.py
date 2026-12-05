@@ -9,6 +9,23 @@ from pathlib import Path
 from lg_tv_manager.config import Settings
 
 
+def prepare_container_ssh(home: Path) -> None:
+    ssh_dir = home / ".ssh"
+    for name, source in (
+        ("lg_tv_key", "/run/lg-tv-key"),
+        ("known_hosts", "/run/lg-tv-known-hosts"),
+    ):
+        target = ssh_dir / name
+        try:
+            if target.is_symlink():
+                if target.readlink() != Path(source):
+                    raise RuntimeError("Некорректная ссылка на SSH-файл")
+            else:
+                target.symlink_to(source)
+        except OSError as exc:
+            raise RuntimeError("Не удалось подготовить каталог SSH для webOS CLI") from exc
+
+
 def _readable_file(path: Path | None, label: str, private: bool = False) -> Path:
     if path is None or not path.is_file():
         raise RuntimeError(f"{label}: файл не найден")
@@ -81,7 +98,15 @@ def configure_cli(settings: Settings, home: Path) -> None:
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise RuntimeError("Не удалось настроить профиль webOS CLI") from exc
     if result.returncode:
-        raise RuntimeError("webOS CLI отклонил настройку профиля")
+        output = result.stderr + "\n" + result.stdout
+        known_errors = {
+            "EROFS": "файловая система доступна только для чтения",
+            "EACCES": "нет прав доступа к рабочему каталогу",
+            "ENOENT": "не найден необходимый файл или каталог",
+            "ENOSPC": "недостаточно места в рабочем каталоге",
+        }
+        reason = next((message for code, message in known_errors.items() if code in output), None)
+        raise RuntimeError(f"webOS CLI отклонил настройку профиля: {reason or 'ошибка CLI'}")
     try:
         updated = json.loads(profile_file.read_text(encoding="utf-8"))
         if not isinstance(updated, list) or not all(isinstance(d, dict) for d in updated):
@@ -100,6 +125,7 @@ def configure_cli(settings: Settings, home: Path) -> None:
 def main() -> None:
     try:
         settings = Settings()
+        prepare_container_ssh(Path.home())
         configure_cli(settings, Path.home())
     except (RuntimeError, ValueError) as exc:
         raise SystemExit(f"Ошибка конфигурации: {exc}") from None

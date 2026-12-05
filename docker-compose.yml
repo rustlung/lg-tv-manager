@@ -17,11 +17,11 @@ services:
     volumes:
       - type: bind
         source: ${TV_SSH_KEY_SOURCE:-./secrets/lg_tv_key}
-        target: /home/app/.ssh/lg_tv_key
+        target: /run/lg-tv-key
         read_only: true
       - type: bind
         source: ${TV_SSH_KNOWN_HOSTS_SOURCE:-./secrets/known_hosts}
-        target: /home/app/.ssh/known_hosts
+        target: /run/lg-tv-known-hosts
         read_only: true
       - type: volume
         source: cli-profile
@@ -29,6 +29,7 @@ services:
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=16m
+      - /home/app/.ssh:rw,noexec,nosuid,nodev,uid=10001,gid=10001,mode=0700,size=1m
     cap_drop:
       - ALL
     security_opt:

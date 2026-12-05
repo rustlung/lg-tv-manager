@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from lg_tv_manager.bootstrap import configure_cli
+from lg_tv_manager.bootstrap import configure_cli, prepare_container_ssh
 from lg_tv_manager.config import Settings
 from lg_tv_manager.events import EventLog
 from lg_tv_manager.infrastructure.command import CommandFailed, CommandResult
@@ -201,6 +201,15 @@ def test_monitor_exposes_tv_clock_without_extra_polling():
     asyncio.run(scenario())
 
 
+@pytest.mark.skipif(os.name != "posix", reason="POSIX symlinks used in container")
+def test_container_ssh_links(tmp_path):
+    (tmp_path / ".ssh").mkdir()
+    prepare_container_ssh(tmp_path)
+    prepare_container_ssh(tmp_path)
+    assert (tmp_path / ".ssh" / "lg_tv_key").readlink() == Path("/run/lg-tv-key")
+    assert (tmp_path / ".ssh" / "known_hosts").readlink() == Path("/run/lg-tv-known-hosts")
+
+
 def test_cli_profile_bootstrap_is_idempotent(tmp_path, monkeypatch):
     home = tmp_path / "home"
     ssh_dir = home / ".ssh"
@@ -243,6 +252,18 @@ def test_cli_profile_bootstrap_is_idempotent(tmp_path, monkeypatch):
     assert len(calls) == 1
     assert calls[0][0:3] == ["ares-setup-device", "--add", "lgtv"]
     assert "privatekey=lg_tv_key" in calls[0]
+    profile_file.unlink()
+
+    def failed_run(argv, **kwargs):
+        if argv[0] == "ssh-keygen":
+            return SimpleNamespace(returncode=0)
+        return SimpleNamespace(returncode=1, stderr="EROFS SECRET_PRIVATE_KEY", stdout="")
+
+    monkeypatch.setattr("lg_tv_manager.bootstrap.subprocess.run", failed_run)
+    with pytest.raises(RuntimeError) as failure:
+        configure_cli(settings, home)
+    assert "только для чтения" in str(failure.value)
+    assert "SECRET_PRIVATE_KEY" not in str(failure.value)
     profile_file.write_text("broken", encoding="utf-8")
     with pytest.raises(RuntimeError, match="повреждён"):
         configure_cli(settings, home)
