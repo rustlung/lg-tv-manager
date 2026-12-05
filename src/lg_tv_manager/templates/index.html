@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="ru">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>LG TV Manager</title><link rel="stylesheet" href="/static/style.css"></head>
+<body><main><h1>LG TV Manager</h1><p id="state">Проверка подключения…</p><dl id="info"></dl></main>
+<script>
+async function refresh() {
+  try {
+    const response = await fetch('/api/v1/tv/status');
+    if (!response.ok) throw new Error('Сервис недоступен');
+    const data = await response.json();
+    document.getElementById('state').textContent = data.state === 'online' ? 'Телевизор: Online' : 'Телевизор: Offline';
+    const info = document.getElementById('info');
+    info.replaceChildren();
+    if (data.info) {
+      for (const [label, value] of [['Профиль CLI', data.info.device_name], ['Модель', data.info.model_name], ['webOS', data.info.webos_version], ['Прошивка', data.info.firmware_version]]) {
+        if (value) { const dt = document.createElement('dt'); dt.textContent = label; const dd = document.createElement('dd'); dd.textContent = value; info.append(dt, dd); }
+      }
+    }
+  } catch { document.getElementById('state').textContent = 'Ошибка обращения к сервису'; }
+}
+refresh(); setInterval(refresh, 15000);
+</script></body></html>
