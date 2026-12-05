@@ -25,9 +25,11 @@ class SshDiagnostics:
         connect_timeout: float,
         command_timeout: float,
         runner: Runner = run_command,
+        legacy_rsa: bool = False,
     ):
         self.host, self.port, self.user = host, port, user
         self.key_path, self.known_hosts_path = key_path, known_hosts_path
+        self.legacy_rsa = legacy_rsa
         self.connect_timeout, self.command_timeout, self.runner = (
             connect_timeout,
             command_timeout,
@@ -47,13 +49,21 @@ class SshDiagnostics:
             f"UserKnownHostsFile={self.known_hosts_path}",
             "-o",
             f"ConnectTimeout={max(1, int(self.connect_timeout))}",
-            "-i",
-            str(self.key_path),
-            "-p",
-            str(self.port),
-            f"{self.user}@{self.host}",
-            command,
         ]
+        if self.legacy_rsa:
+            argv.extend(
+                ["-o", "HostKeyAlgorithms=+ssh-rsa", "-o", "PubkeyAcceptedAlgorithms=+ssh-rsa"]
+            )
+        argv.extend(
+            [
+                "-i",
+                str(self.key_path),
+                "-p",
+                str(self.port),
+                f"{self.user}@{self.host}",
+                command,
+            ]
+        )
         result = await self.runner(argv, self.command_timeout)
         if result.returncode:
             error = result.stderr.lower()
@@ -81,4 +91,17 @@ class SshDiagnostics:
         return await self._run("free -m")
 
     async def processes(self) -> str:
-        return await self._run("ps -eo pid,rss,comm --sort=-rss")
+        return await self._run("ps -eo pid,rss,vsz,comm --sort=-rss | head -n 25")
+
+    async def sample(self) -> str:
+        return await self._run(
+            "free -m; printf '\\n__LGTV_PROCESSES__\\n'; "
+            "ps -eo pid,rss,vsz,comm --sort=-rss | head -n 101"
+        )
+
+    async def extended(self) -> str:
+        return await self._run(
+            "cat /proc/vmstat; printf '\\n__LGTV_PAGESIZE__\\n'; "
+            "getconf PAGESIZE; printf '\\n__LGTV_CPU__\\n'; "
+            "cat /proc/stat"
+        )

@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     tv_ssh_user: str = "prisoner"
     tv_ssh_key_path: Path | None = None
     tv_ssh_known_hosts_path: Path | None = None
+    tv_ssh_legacy_rsa: bool = False
     webos_device_name: str = "lgtv"
     app_host: str = "127.0.0.1"
     app_port: int = Field(default=18096, ge=1, le=65535)
@@ -19,6 +20,12 @@ class Settings(BaseSettings):
     connect_timeout_seconds: float = Field(default=5, gt=0, le=60)
     command_timeout_seconds: float = Field(default=15, gt=0, le=120)
     log_level: str = "INFO"
+    metrics_interval_seconds: float = Field(default=5, ge=1, le=60)
+    metrics_idle_seconds: float = Field(default=60, ge=5, le=3600)
+    metrics_retry_seconds: float = Field(default=15, ge=5, le=300)
+    history_retention_seconds: int = Field(default=1800, ge=60, le=86400)
+    history_max_records: int = Field(default=720, ge=10, le=10000)
+    max_processes: int = Field(default=25, ge=1, le=100)
 
     @field_validator("tv_ssh_key_path", "tv_ssh_known_hosts_path", mode="before")
     @classmethod

@@ -1,0 +1,188 @@
+import asyncio
+import time
+from collections import deque
+from datetime import UTC, datetime, timedelta
+from threading import Lock
+from typing import Protocol
+
+from lg_tv_manager.config import Settings
+from lg_tv_manager.infrastructure.command import CommandError
+from lg_tv_manager.metrics import (
+    ExtendedMetrics,
+    HistoryPoint,
+    HistoryResponse,
+    MetricsResponse,
+    ProcessesResponse,
+)
+from lg_tv_manager.models import ConnectionState
+from lg_tv_manager.services.parsers import (
+    Counters,
+    ParseError,
+    counter_rates,
+    parse_counters,
+    parse_sample,
+)
+
+
+class Diagnostics(Protocol):
+    async def sample(self) -> str: ...
+    async def extended(self) -> str: ...
+
+
+class HistoryBuffer:
+    def __init__(self, retention_seconds: int, max_records: int):
+        self.retention = timedelta(seconds=retention_seconds)
+        self.points: deque[HistoryPoint] = deque(maxlen=max_records)
+        self.lock = Lock()
+
+    def _trim(self, now: datetime) -> None:
+        cutoff = now - self.retention
+        while self.points and self.points[0].timestamp < cutoff:
+            self.points.popleft()
+
+    def append(self, point: HistoryPoint) -> None:
+        with self.lock:
+            self._trim(point.timestamp)
+            self.points.append(point)
+
+    def snapshot(self, now: datetime) -> HistoryResponse:
+        with self.lock:
+            self._trim(now)
+            return HistoryResponse(points=[point.model_copy(deep=True) for point in self.points])
+
+    def update_extended(self, timestamp: datetime, extended: ExtendedMetrics) -> None:
+        with self.lock:
+            for point in reversed(self.points):
+                if point.timestamp == timestamp:
+                    point.extended = extended
+                    return
+
+
+class MonitorService:
+    def __init__(self, diagnostics: Diagnostics | None, settings: Settings):
+        self.diagnostics = diagnostics
+        self.settings = settings
+        self.history = HistoryBuffer(
+            settings.history_retention_seconds, settings.history_max_records
+        )
+        self._lock = asyncio.Lock()
+        self._latest = MetricsResponse(state=ConnectionState.OFFLINE)
+        self._processes = []
+        self._last_attempt = 0.0
+        self._last_access = 0.0
+        self._loop_task: asyncio.Task | None = None
+        self._extended_task: asyncio.Task | None = None
+        self._previous_counters: Counters | None = None
+        self._closed = False
+
+    async def close(self) -> None:
+        self._closed = True
+        tasks = [task for task in (self._loop_task, self._extended_task) if task]
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+    def _touch(self) -> None:
+        self._last_access = time.monotonic()
+        if not self._closed and (self._loop_task is None or self._loop_task.done()):
+            self._loop_task = asyncio.create_task(self._poll_loop())
+
+    async def _poll_loop(self) -> None:
+        try:
+            while not self._closed:
+                if time.monotonic() - self._last_access >= self.settings.metrics_idle_seconds:
+                    self.history.append(HistoryPoint(timestamp=datetime.now(UTC), state=None))
+                    return
+                await self._refresh_if_due()
+                await asyncio.sleep(self.settings.metrics_interval_seconds)
+        except asyncio.CancelledError:
+            raise
+
+    async def _refresh_if_due(self) -> None:
+        async with self._lock:
+            now = time.monotonic()
+            interval = (
+                self.settings.metrics_interval_seconds
+                if self._latest.state == ConnectionState.ONLINE
+                else self.settings.metrics_retry_seconds
+            )
+            if now - self._last_attempt < interval:
+                return
+            self._last_attempt = now
+            if self.diagnostics is None:
+                self._mark_offline("SSH key and known_hosts paths are not configured")
+                return
+            try:
+                raw = await self.diagnostics.sample()
+                ram, swap, processes = parse_sample(raw, self.settings.max_processes)
+            except (CommandError, ParseError) as exc:
+                self._mark_offline(str(exc))
+                return
+            timestamp = datetime.now(UTC)
+            self._latest = MetricsResponse(
+                state=ConnectionState.ONLINE,
+                collected_at=timestamp,
+                is_fresh=True,
+                ram=ram,
+                swap=swap,
+            )
+            self._processes = processes
+            self.history.append(
+                HistoryPoint(
+                    timestamp=timestamp,
+                    state=ConnectionState.ONLINE,
+                    ram_used_excluding_cache_mib=ram.used_excluding_cache_mib,
+                    ram_available_estimate_mib=ram.available_estimate_mib,
+                    swap_used_mib=swap.used_mib,
+                )
+            )
+            if self._extended_task is None or self._extended_task.done():
+                self._extended_task = asyncio.create_task(self._collect_extended(timestamp))
+
+    def _mark_offline(self, error: str) -> None:
+        previous_time = self._latest.collected_at
+        self._latest = MetricsResponse(
+            state=ConnectionState.OFFLINE,
+            collected_at=previous_time,
+            is_fresh=False,
+            error=error,
+        )
+        self._processes = []
+        self._previous_counters = None
+        self.history.append(
+            HistoryPoint(timestamp=datetime.now(UTC), state=ConnectionState.OFFLINE)
+        )
+
+    async def _collect_extended(self, timestamp: datetime) -> None:
+        try:
+            raw = await self.diagnostics.extended()
+            current = parse_counters(raw, time.monotonic())
+            extended = counter_rates(self._previous_counters, current)
+            self._previous_counters = current
+        except (CommandError, ParseError, ValueError):
+            self._previous_counters = None
+            return
+        if self._latest.collected_at == timestamp and self._latest.state == ConnectionState.ONLINE:
+            self._latest.extended = extended
+            self.history.update_extended(timestamp, extended)
+
+    async def metrics(self) -> MetricsResponse:
+        self._touch()
+        await self._refresh_if_due()
+        return self._latest.model_copy(deep=True)
+
+    async def processes(self) -> ProcessesResponse:
+        self._touch()
+        await self._refresh_if_due()
+        return ProcessesResponse(
+            state=self._latest.state,
+            collected_at=self._latest.collected_at,
+            is_fresh=self._latest.is_fresh,
+            processes=list(self._processes),
+        )
+
+    async def history_response(self) -> HistoryResponse:
+        self._touch()
+        await self._refresh_if_due()
+        return self.history.snapshot(datetime.now(UTC))

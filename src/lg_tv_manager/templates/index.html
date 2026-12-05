@@ -1,22 +1,46 @@
 <!doctype html>
 <html lang="ru">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>LG TV Manager</title><link rel="stylesheet" href="/static/style.css"></head>
-<body><main><h1>LG TV Manager</h1><p id="state">Проверка подключения…</p><dl id="info"></dl></main>
+<body><main><h1>LG TV Manager</h1><p id="state">Загрузка…</p><dl id="info"></dl><h2>Ресурсы</h2><dl id="metrics"></dl><p id="updated"></p><h2>Процессы</h2><table><thead><tr><th>PID</th><th>Имя</th><th>RSS, KiB</th><th>VSZ, KiB</th><th>RAM, %</th></tr></thead><tbody id="processes"></tbody></table></main>
 <script>
+const interval = {{ refresh_ms }};
+let busy = false;
+function fields(id, rows) {
+  const box = document.getElementById(id); box.replaceChildren();
+  for (const [label, value] of rows) {
+    if (value === null || value === undefined) continue;
+    const dt = document.createElement('dt'); dt.textContent = label;
+    const dd = document.createElement('dd'); dd.textContent = value;
+    box.append(dt, dd);
+  }
+}
 async function refresh() {
+  if (busy) return;
+  busy = true;
   try {
-    const response = await fetch('/api/v1/tv/status');
-    if (!response.ok) throw new Error('Сервис недоступен');
-    const data = await response.json();
-    document.getElementById('state').textContent = data.state === 'online' ? 'Телевизор: Online' : 'Телевизор: Offline';
-    const info = document.getElementById('info');
-    info.replaceChildren();
-    if (data.info) {
-      for (const [label, value] of [['Профиль CLI', data.info.device_name], ['Модель', data.info.model_name], ['webOS', data.info.webos_version], ['Прошивка', data.info.firmware_version]]) {
-        if (value) { const dt = document.createElement('dt'); dt.textContent = label; const dd = document.createElement('dd'); dd.textContent = value; info.append(dt, dd); }
+    const [statusResponse, metricsResponse, processesResponse] = await Promise.all([
+      fetch('/api/v1/tv/status'), fetch('/api/v1/tv/metrics'), fetch('/api/v1/tv/processes')
+    ]);
+    if (![statusResponse, metricsResponse, processesResponse].every(r => r.ok)) throw Error('HTTP');
+    const [status, metrics, processes] = await Promise.all([statusResponse.json(), metricsResponse.json(), processesResponse.json()]);
+    document.getElementById('state').textContent = status.state === 'online' ? 'Телевизор: Online' : 'Телевизор: Offline';
+    fields('info', status.info ? [['Профиль CLI', status.info.device_name], ['Модель', status.info.model_name], ['webOS', status.info.webos_version], ['Прошивка', status.info.firmware_version]] : []);
+    fields('metrics', metrics.is_fresh ? [
+      ['RAM используется без cache', `${metrics.ram.used_excluding_cache_mib} MiB (${metrics.ram.used_excluding_cache_percent}%)`],
+      ['RAM доступно, оценка', `${metrics.ram.available_estimate_mib} MiB`],
+      ['Swap используется', `${metrics.swap.used_mib} MiB`]
+    ] : []);
+    document.getElementById('updated').textContent = metrics.collected_at ? `Последний успешный замер: ${new Date(metrics.collected_at).toLocaleString()}${metrics.is_fresh ? '' : ' (данные устарели)'}` : 'Актуальных данных нет';
+    const body = document.getElementById('processes'); body.replaceChildren();
+    for (const p of processes.is_fresh ? processes.processes : []) {
+      const row = document.createElement('tr');
+      for (const value of [p.pid, p.name, p.rss_kib, p.vsz_kib, p.rss_of_total_ram_percent]) {
+        const cell = document.createElement('td'); cell.textContent = value; row.append(cell);
       }
+      body.append(row);
     }
   } catch { document.getElementById('state').textContent = 'Ошибка обращения к сервису'; }
+  finally { busy = false; }
 }
-refresh(); setInterval(refresh, 15000);
+refresh(); setInterval(refresh, interval);
 </script></body></html>

@@ -1,14 +1,12 @@
 # LG TV Manager
 
-Локальный веб-сервис для проверки соединения с LG TV через официальный webOS CLI. M1 показывает Online/Offline и системную информацию. Мониторинг ресурсов, управление приложениями, авторизация и Docker Compose относятся к следующим этапам.
+Локальное приложение для LG UJ631V (webOS 3.5). M2 показывает состояние подключения, RAM, swap и процессы, сохраняет 30 минут истории в памяти сервера. Управление приложениями, авторизация, графики и Docker Compose остаются будущими этапами.
 
-## Устройство и архитектура
+## Архитектура и требования
 
-Цель: LG UJ631V с webOS 3.5. `config.py` читает окружение, `models.py` задаёт типизированное состояние, `infrastructure/webos.py` вызывает `ares-device`, `infrastructure/ssh.py` содержит только фиксированные диагностические команды, `services/tv.py` преобразует ошибки подключения в Offline, `main.py` предоставляет API и начальную страницу. SSH пока не вызывается HTTP-маршрутами.
+Python 3.12, официальный `@webos-tools/cli` в `PATH`, настроенный CLI-профиль `lgtv`, SSH-ключ Developer Mode и заранее проверенный ключ хоста. `infrastructure/webos.py` получает сведения об устройстве; `infrastructure/ssh.py` выполняет только фиксированные команды; `services/parsers.py` нормализует вывод; `services/monitor.py` управляет одним циклом опроса, кешем и ограниченной историей; `main.py` предоставляет API и страницу. SSH-подключение должно работать без интерактивного запроса passphrase.
 
-## Установка
-
-Требуются Python 3.12 и официальный `@webos-tools/cli` в `PATH`. CLI-профиль `lgtv` должен быть создан заранее, а ключ получен штатным способом. Приложение использует существующий профиль CLI и не копирует ключ в проект.
+## Локальная установка и запуск
 
 В PowerShell:
 
@@ -16,12 +14,29 @@
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e ".[dev]"
 Copy-Item .env.example .env
+# Заполните в .env TV_SSH_KEY_PATH и TV_SSH_KNOWN_HOSTS_PATH
 .\.venv\Scripts\python.exe -m uvicorn lg_tv_manager.main:app --host 127.0.0.1 --port 18096
 ```
 
-Настройки задаются через `.env` или переменные окружения: `TV_HOST`, `TV_SSH_PORT`, `TV_SSH_USER`, `TV_SSH_KEY_PATH`, `TV_SSH_KNOWN_HOSTS_PATH`, `WEBOS_DEVICE_NAME`, `APP_HOST`, `APP_PORT`, `APP_ENV`, `CONNECT_TIMEOUT_SECONDS`, `COMMAND_TIMEOUT_SECONDS`, `LOG_LEVEL`. Для M1 нужен только профиль CLI; пути SSH потребуются будущему мониторингу. Для SSH необходимо заранее сохранить проверенный ключ хоста в отдельном `known_hosts`; проверка хоста строго обязательна. `.env` и ключи исключены из Git. По умолчанию слушается только `127.0.0.1`; не публикуйте API наружу до авторизации.
+`.env` и приватные ключи исключены из Git. Ключ хоста в `known_hosts` следует сверить с доверенным отпечатком устройства; `StrictHostKeyChecking=yes` обязателен. Путь к ключу и `known_hosts` нужен для мониторинга. Существующий профиль CLI продолжает использоваться для `/api/v1/tv/status` и `/api/v1/tv/info`.
 
-Страница: <http://127.0.0.1:18096/>. API: `/healthz`, `/api/v1/tv/status`, `/api/v1/tv/info`. `healthz` относится к сервису, даже если телевизор выключен. `status` и `info` возвращают одну модель состояния: `state`, `info`, `error`. При Offline `info` равен `null`.
+Настройки из `.env.example`: `TV_HOST`, `TV_SSH_PORT`, `TV_SSH_USER`, `TV_SSH_KEY_PATH`, `TV_SSH_KNOWN_HOSTS_PATH`, `TV_SSH_LEGACY_RSA`, `WEBOS_DEVICE_NAME`, `APP_HOST`, `APP_PORT`, `APP_ENV`, `CONNECT_TIMEOUT_SECONDS`, `COMMAND_TIMEOUT_SECONDS`, `LOG_LEVEL`, `METRICS_INTERVAL_SECONDS`, `METRICS_IDLE_SECONDS`, `METRICS_RETRY_SECONDS`, `HISTORY_RETENTION_SECONDS`, `HISTORY_MAX_RECORDS`, `MAX_PROCESSES`. Значения по умолчанию: обновление 5 с, пауза после 60 с без запросов, повтор после ошибки не чаще 15 с, история 1800 с и до 720 записей, до 25 процессов. Процессы и история ограничены и при настройке.
+
+Старый SSH-сервер LG UJ631V предлагает только `ssh-rsa`. Для этого телевизора установите `TV_SSH_LEGACY_RSA=true` в локальном `.env`: приложение добавит `HostKeyAlgorithms=+ssh-rsa` и `PubkeyAcceptedAlgorithms=+ssh-rsa` только к своим SSH-вызовам. Значение по умолчанию — `false`. `BatchMode=yes`, `StrictHostKeyChecking=yes` и заданный `UserKnownHostsFile` сохраняются при любом значении. Глобальная конфигурация OpenSSH не меняется.
+
+## API и единицы
+
+- `GET /healthz`: здоровье сервиса независимо от ТВ.
+- `GET /api/v1/tv/status`, `/api/v1/tv/info`: сведения CLI этапа M1.
+- `GET /api/v1/tv/metrics`: состояние, время успешного замера UTC, `is_fresh`, RAM и swap в MiB, доли в процентах, опциональные скорости swap в KiB/с и загрузку CPU/I/O wait в процентах.
+- `GET /api/v1/tv/processes`: PID, имя, RSS и VSZ в KiB, RSS как процент от общего RAM.
+- `GET /api/v1/tv/metrics/history`: точки по времени за 30 минут. `state: null` отмечает паузу опроса, `offline` — потерю подключения. Списки процессов в историю не входят.
+
+При Offline текущие RAM, swap и процессы не выдаются: `is_fresh=false`, а `collected_at` сохраняет время последнего успешного замера. Недоступные дополнительные показатели равны `null`.
+
+Строка `-/+ buffers/cache` из `free -m` служит источником использованной RAM без cache и оценки доступной RAM. Если её нет, оценка вычисляется из `free + buffers + cached`. Из-за округления чисел MiB сумма может расходиться на 1–2 MiB. Это оценка, а не точный Linux `MemAvailable`. RSS процессов включает общие страницы, поэтому сумму RSS нельзя считать уникально занятой памятью. Имя `WebAppMgr` не определяет приложение.
+
+Мониторинг начинается по запросу клиента. Все клиенты используют один кеш и один цикл опроса; при отсутствии запросов цикл останавливается и возобновляется при следующем обращении. Пропущенные интервалы не заполняются фиктивными данными. История теряется при перезапуске сервера.
 
 ## Проверки
 
@@ -30,8 +45,8 @@ Copy-Item .env.example .env
 .\.venv\Scripts\python.exe -m ruff check .
 ```
 
-Для ручной проверки на машине с доступом к ТВ выполните `ares-device --device lgtv --system-info`, затем запустите сервис и откройте `/api/v1/tv/status`. Выключите телевизор и убедитесь, что ответ содержит `offline`, а `/healthz` продолжает возвращать `ok`. Это отдельная проверка физического подключения; автоматические тесты не требуют домашней сети.
+На машине с доступом к ТВ сначала проверьте `ares-device --device lgtv --system-info` и SSH-команду `ssh -p 9922 -i <путь-к-ключу> -o StrictHostKeyChecking=yes -o UserKnownHostsFile=<путь-к-known_hosts> prisoner@192.168.0.146 free -m`. Затем запустите приложение, откройте `http://127.0.0.1:18096/` и запросите `/api/v1/tv/metrics`, `/api/v1/tv/processes`, `/api/v1/tv/metrics/history`. Через два обновления проверьте историю и при наличии поддержки ненулевые или нулевые скорости swap; при отсутствии поддержки поля должны быть `null`. Выключите ТВ и убедитесь, что метрики становятся Offline, а `/healthz` остаётся доступен.
 
-## Известные ограничения
+## Ограничения webOS 3.5 и безопасность
 
-У webOS 3.5 пользователь `prisoner` не может запускать `luna-send`; интерактивный `top` недоступен. Команда закрытия официального YouTube ограничена developer-приложениями, поэтому YouTube не входит в MVP. Root-доступ и изменения системных файлов не предусматриваются. Страница M1 не содержит защиты паролем и предназначена только для loopback. Docker Compose и мониторинг RAM/Swap будут добавлены позже.
+`prisoner` не может запускать `luna-send`; интерактивный `top` недоступен. Закрытие официального YouTube ограничено developer-приложениями и не входит в MVP. Нет root-доступа, завершения процессов и изменений системной конфигурации. CPU и активность swap зависят от доступности `/proc/stat`, `/proc/vmstat` и `getconf PAGESIZE`; без этих данных поля остаются `null`. До авторизации сервер должен слушать только `127.0.0.1`; не публикуйте API в интернет.
