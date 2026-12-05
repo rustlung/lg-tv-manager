@@ -103,5 +103,6 @@ class SshDiagnostics:
         return await self._run(
             "cat /proc/vmstat; printf '\\n__LGTV_PAGESIZE__\\n'; "
             "getconf PAGESIZE; printf '\\n__LGTV_CPU__\\n'; "
-            "cat /proc/stat"
+            "cat /proc/stat; printf '\\n__LGTV_UPTIME__\\n'; "
+            "cat /proc/uptime; printf '\\n__LGTV_EPOCH__\\n'; date +%s"
         )

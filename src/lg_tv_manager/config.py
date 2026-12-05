@@ -1,5 +1,7 @@
 import re
+from ipaddress import ip_network
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -27,6 +29,12 @@ class Settings(BaseSettings):
     history_retention_seconds: int = Field(default=1800, ge=60, le=86400)
     history_max_records: int = Field(default=720, ge=10, le=10000)
     max_processes: int = Field(default=25, ge=1, le=100)
+    allowed_client_cidrs: list[str] = Field(default_factory=lambda: ["127.0.0.0/8", "::1/128"])
+    allowed_hosts: list[str] = Field(default_factory=lambda: ["127.0.0.1:18096", "localhost:18096"])
+    allowed_origins: list[str] = Field(
+        default_factory=lambda: ["http://127.0.0.1:18096", "http://localhost:18096"]
+    )
+    event_log_max_records: int = Field(default=100, ge=10, le=1000)
     managed_apps: dict[str, str] = Field(
         default_factory=lambda: {
             "com.tbsniller.smarttwitchwebostv.m1": "SmartTwitch Legacy",
@@ -78,3 +86,59 @@ class Settings(BaseSettings):
         if self.command_timeout_seconds < self.connect_timeout_seconds:
             raise ValueError("command timeout must be at least connection timeout")
         return self
+
+    @field_validator("allowed_client_cidrs")
+    @classmethod
+    def valid_cidrs(cls, values: list[str]) -> list[str]:
+        if not values or len(values) > 16:
+            raise ValueError("allowed_client_cidrs must contain 1 to 16 networks")
+        for value in values:
+            network = ip_network(value, strict=True)
+            if not (network.is_private or network.is_loopback):
+                raise ValueError("only private or loopback client networks are allowed")
+        return values
+
+    @field_validator("allowed_hosts")
+    @classmethod
+    def valid_hosts(cls, values: list[str]) -> list[str]:
+        if not values or len(values) > 16:
+            raise ValueError("explicit hosts are required")
+        for value in values:
+            parsed = urlsplit(f"http://{value}")
+            if (
+                not parsed.hostname
+                or parsed.path
+                or parsed.query
+                or parsed.fragment
+                or parsed.username
+                or parsed.password
+                or "*" in value
+                or parsed.netloc != value
+                or any(c.isspace() or ord(c) < 32 for c in value)
+                or parsed.port is None
+            ):
+                raise ValueError("invalid allowed host")
+        return values
+
+    @field_validator("allowed_origins")
+    @classmethod
+    def valid_origins(cls, values: list[str]) -> list[str]:
+        if not values or len(values) > 16:
+            raise ValueError("explicit origins are required")
+        for value in values:
+            parsed = urlsplit(value)
+            if (
+                parsed.scheme != "http"
+                or not parsed.hostname
+                or parsed.port is None
+                or parsed.path
+                or parsed.query
+                or parsed.fragment
+                or parsed.username
+                or parsed.password
+                or "*" in value
+                or any(c.isspace() or ord(c) < 32 for c in value)
+                or value != f"http://{parsed.netloc}"
+            ):
+                raise ValueError("invalid allowed origin")
+        return values

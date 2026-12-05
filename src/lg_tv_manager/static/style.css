@@ -767,3 +767,16 @@ dialog p {
     grid-column:auto
   }
 }
+.clock-warning {
+  color:var(--amber);
+  background:#362d1e;
+  border-radius:10px;
+  padding:10px 12px;
+  margin:16px 0 0;
+  font-size:.85rem;
+}
+.event-list {list-style:none;padding:0;margin:0}
+.event-list li {display:grid;gap:3px;padding:12px 0;border-bottom:1px solid var(--line);font-size:.87rem}
+.event-list li:last-child {border-bottom:0}
+.event-list span,.event-list time {color:var(--muted);overflow-wrap:anywhere}
+.event-list time {font-size:.76rem}

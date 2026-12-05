@@ -1,5 +1,11 @@
 .env
+.env.*
+!.env.example
 .venv/
+node_modules/
+.webos/
+.ssh/
+secrets/
 __pycache__/
 .pytest_cache/
 .ruff_cache/
@@ -10,3 +16,5 @@ build/
 *.pem
 *.key
 known_hosts
+*.log
+*.ipk

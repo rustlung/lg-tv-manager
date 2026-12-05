@@ -5,6 +5,7 @@ from typing import Protocol
 
 from pydantic import BaseModel
 
+from lg_tv_manager.events import EventLog
 from lg_tv_manager.infrastructure.command import (
     AuthenticationFailure,
     CommandError,
@@ -84,8 +85,11 @@ def _mapped_error(exc: CommandError) -> AppOperationError:
 
 
 class AppService:
-    def __init__(self, cli: AppsCli, registry: dict[str, str], monitor=None):
+    def __init__(
+        self, cli: AppsCli, registry: dict[str, str], monitor=None, events: EventLog | None = None
+    ):
         self.cli, self.registry, self.monitor = cli, dict(registry), monitor
+        self.events = events
         self._lock = asyncio.Lock()
         self._cached: AppsResponse | None = None
 
@@ -227,15 +231,22 @@ class AppService:
                         )
                 else:
                     raise ValueError("unsupported action")
-                logger.info(
-                    "TV app action=%s app_id=%s success=%s",
-                    action,
-                    app_id,
-                    all(r.success for r in results),
-                )
-                return OperationResponse(success=all(r.success for r in results), results=results)
+                success = all(r.success for r in results)
+                if self.events is not None:
+                    self.events.add(
+                        action,
+                        "success" if success else "partial",
+                        app_id,
+                        None if success else "Часть приложений не закрыта",
+                    )
+                else:
+                    logger.info("TV app action=%s app_id=%s success=%s", action, app_id, success)
+                return OperationResponse(success=success, results=results)
             except AppOperationError as exc:
-                logger.warning("TV app action=%s app_id=%s error=%s", action, app_id, exc.code)
+                if self.events is not None:
+                    self.events.add(action, "error", app_id, exc.detail)
+                else:
+                    logger.warning("TV app action=%s app_id=%s error=%s", action, app_id, exc.code)
                 raise
             finally:
                 await self.list_apps()

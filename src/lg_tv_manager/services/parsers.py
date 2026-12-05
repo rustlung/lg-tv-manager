@@ -1,5 +1,6 @@
 import re
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 from lg_tv_manager.metrics import ProcessMetrics, RamMetrics, SwapMetrics
 
@@ -164,3 +165,28 @@ def counter_rates(previous: Counters | None, current: Counters):
                 result.cpu_percent = round(100 * (1 - idle_delta / delta), 2)
                 result.io_wait_percent = round(100 * wait_delta / delta, 2)
     return result
+
+
+def parse_tv_clock(output: str, started_at: float, finished_at: float):
+    """Return optional uptime, TV UTC time and TV minus server midpoint in seconds."""
+    _, uptime_marker, remainder = output.partition("__LGTV_UPTIME__")
+    uptime_text, epoch_marker, epoch_text = remainder.partition("__LGTV_EPOCH__")
+    uptime = tv_time = skew = None
+    if uptime_marker:
+        token = uptime_text.strip().split()
+        try:
+            value = float(token[0]) if token else -1
+            if 0 <= value < 1e10:
+                uptime = value
+        except ValueError:
+            pass
+    if epoch_marker:
+        token = epoch_text.strip().split()
+        if token and token[0].isdecimal() and finished_at >= started_at:
+            epoch = int(token[0])
+            try:
+                tv_time = datetime.fromtimestamp(epoch, UTC)
+                skew = round(epoch - (started_at + finished_at) / 2, 2)
+            except (OverflowError, OSError, ValueError):
+                pass
+    return uptime, tv_time, skew

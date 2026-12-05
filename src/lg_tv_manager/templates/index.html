@@ -32,7 +32,7 @@
       </section>
       <section id="panel-resources" class="panel" aria-labelledby="resources-title" hidden>
         <div class="page-heading"><div><span class="eyebrow">Диагностика</span><h1 id="resources-title">Ресурсы</h1><p class="muted">Показатели телевизора и история за {{ history_label }}</p></div></div>
-        <div class="detail-grid"><article class="card"><h2>Память</h2><dl id="memory-details" class="detail-list"><dt>Состояние</dt><dd>Загрузка…</dd></dl></article><article class="card"><h2>Swap и CPU</h2><dl id="system-details" class="detail-list"><dt>Состояние</dt><dd>Загрузка…</dd></dl></article></div>
+        <div class="detail-grid"><article class="card"><h2>Память</h2><dl id="memory-details" class="detail-list"><dt>Состояние</dt><dd>Загрузка…</dd></dl></article><article class="card"><h2>Swap, CPU и время ТВ</h2><dl id="system-details" class="detail-list"><dt>Состояние</dt><dd>Загрузка…</dd></dl><p id="clock-warning" class="clock-warning" role="status" hidden></p></article></div>
         <div class="section-heading"><div><span class="eyebrow">Последние {{ history_label }}</span><h2>История</h2></div></div>
         <div class="chart-grid"><article class="card chart-card"><h3>Использование RAM · МиБ</h3><div id="chart-ram" class="chart"></div></article><article class="card chart-card"><h3>Использование swap · МиБ</h3><div id="chart-swap" class="chart"></div></article><article class="card chart-card"><h3>Загрузка CPU · %</h3><div id="chart-cpu" class="chart"></div></article><article class="card chart-card"><h3>Активность swap</h3><p class="chart-subtitle">Чтение · КиБ/с</p><div id="chart-swap-in" class="chart"></div><p class="chart-subtitle">Запись · КиБ/с</p><div id="chart-swap-out" class="chart"></div></article></div>
         <div class="section-heading"><div><span class="eyebrow">По RSS</span><h2>Процессы</h2></div></div>
@@ -42,6 +42,7 @@
         <div class="page-heading"><div><span class="eyebrow">Информация</span><h1 id="settings-title">Настройки</h1><p class="muted">Параметры локального сервиса</p></div></div>
         <div class="detail-grid"><article class="card"><h2>Устройство</h2><dl class="detail-list"><dt>Модель</dt><dd id="setting-model">—</dd><dt>webOS</dt><dd id="setting-webos">—</dd><dt>Адрес ТВ</dt><dd>{{ tv_host }}</dd></dl></article><article class="card"><h2>Мониторинг</h2><dl class="detail-list"><dt>Интервал</dt><dd>{{ refresh_seconds }} с</dd><dt>История</dt><dd>{{ history_label }}</dd><dt>LG TV Manager</dt><dd>{{ app_version }}</dd></dl></article></div>
         <div class="card info-card"><svg aria-hidden="true"><use href="#icon-info"></use></svg><div><h2>Ограничения Developer Mode</h2><p>Управление доступно только для приложений из разрешённого списка. YouTube и системные процессы здесь не завершаются. Root-доступ не требуется.</p></div></div>
+        <div class="section-heading"><div><span class="eyebrow">Последние события</span><h2>Журнал событий</h2></div></div><div class="card"><ul id="event-list" class="event-list"><li>Загрузка событий…</li></ul></div>
       </section>
     </main>
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>

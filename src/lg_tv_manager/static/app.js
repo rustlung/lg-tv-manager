@@ -9,6 +9,11 @@ const state = {tab:'home', actionBusy:false, refreshPromise:null, timer:null, to
 const number = value => new Intl.NumberFormat('ru-RU', {maximumFractionDigits:1}).format(value);
 const percent = value => value == null ? '—' : `${number(value)} %`;
 const time = value => value ? new Date(value).toLocaleString('ru-RU', {dateStyle:'short', timeStyle:'medium'}) : '—';
+const uptime = value => {
+  if (value == null) return 'Недоступно';
+  const seconds = Math.floor(value), days = Math.floor(seconds / 86400), hours = Math.floor(seconds % 86400 / 3600), minutes = Math.floor(seconds % 3600 / 60);
+  return [days ? `${days} д` : null, hours ? `${hours} ч` : null, `${minutes} мин`].filter(Boolean).join(' ');
+};
 
 function icon(name) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -74,7 +79,13 @@ function renderMetrics(metrics) {
     ['Запись swap', ex.swap_out_kib_per_second == null ? 'Недоступно' : `${number(ex.swap_out_kib_per_second)} КиБ/с`],
     ['Загрузка CPU', percent(ex.cpu_percent)],
     ['I/O wait', percent(ex.io_wait_percent)],
+    ['Время работы ТВ', uptime(ex.uptime_seconds)],
+    ['Системное время ТВ', ex.tv_time_utc ? `${time(ex.tv_time_utc)} (местное)` : 'Недоступно'],
+    ['Разница с сервером', ex.clock_skew_seconds == null ? 'Недоступно' : `${number(ex.clock_skew_seconds)} с`],
   ]);
+  const warning = $('clock-warning');
+  warning.hidden = ex.clock_skew_seconds == null || Math.abs(ex.clock_skew_seconds) <= 60;
+  warning.textContent = warning.hidden ? '' : 'Время телевизора отличается от времени сервера более чем на минуту.';
 }
 
 function button(label, type, app, disabled, className) {
@@ -144,6 +155,20 @@ function renderHistory(points) {
   renderChart($('chart-swap-out'), points, point => point.extended?.swap_out_kib_per_second, {label:`Запись swap за последние ${historyLabel}`, alternate:true, ...options});
 }
 
+function renderEvents(events) {
+  const list = $('event-list'); list.replaceChildren();
+  if (!events?.length) { const item = document.createElement('li'); item.textContent = 'Событий пока нет'; list.append(item); return; }
+  const kinds = {tv_connection:'Соединение с ТВ', launch:'Запуск', close:'Завершение', restart:'Перезапуск', switch:'Переключение', 'close-all':'Завершение всех'};
+  const results = {success:'Выполнено', partial:'Частично', error:'Ошибка', online:'В сети'};
+  for (const event of events) {
+    const item = document.createElement('li');
+    const title = document.createElement('strong'); title.textContent = `${kinds[event.kind] || event.kind}: ${results[event.result] || event.result}`;
+    const detail = document.createElement('span'); detail.textContent = [event.app_id, event.detail].filter(Boolean).join(' · ');
+    const date = document.createElement('time'); date.dateTime = event.timestamp; date.textContent = time(event.timestamp);
+    item.append(title, detail, date); list.append(item);
+  }
+}
+
 async function getJson(path) {
   const response = await fetch(path, {cache:'no-store'});
   if (!response.ok) throw new Error('Сервис временно недоступен');
@@ -169,6 +194,10 @@ async function loadData() {
     if (document.hidden) return;
     const history = await getOptional('/api/v1/tv/metrics/history');
     renderHistory(history?.points || []);
+  }
+  if (state.tab === 'settings' && !document.hidden) {
+    const events = await getOptional('/api/v1/tv/events');
+    renderEvents(events?.events);
   }
 }
 

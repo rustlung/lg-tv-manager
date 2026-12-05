@@ -6,7 +6,14 @@ from threading import Lock
 from typing import Protocol
 
 from lg_tv_manager.config import Settings
-from lg_tv_manager.infrastructure.command import CommandError
+from lg_tv_manager.events import EventLog
+from lg_tv_manager.infrastructure.command import (
+    AuthenticationFailure,
+    CommandError,
+    CommandTimeout,
+    ConnectionFailure,
+    ExecutableMissing,
+)
 from lg_tv_manager.metrics import (
     ExtendedMetrics,
     HistoryPoint,
@@ -21,12 +28,27 @@ from lg_tv_manager.services.parsers import (
     counter_rates,
     parse_counters,
     parse_sample,
+    parse_tv_clock,
 )
 
 
 class Diagnostics(Protocol):
     async def sample(self) -> str: ...
     async def extended(self) -> str: ...
+
+
+def _safe_error(exc: CommandError | ParseError) -> str:
+    if isinstance(exc, ConnectionFailure):
+        return "Телевизор недоступен"
+    if isinstance(exc, AuthenticationFailure):
+        return "Ошибка SSH-аутентификации или проверки хоста"
+    if isinstance(exc, CommandTimeout):
+        return "Таймаут диагностической команды"
+    if isinstance(exc, ExecutableMissing):
+        return "SSH-клиент недоступен"
+    if isinstance(exc, ParseError):
+        return "Некорректный ответ диагностики"
+    return "Ошибка диагностической команды"
 
 
 class HistoryBuffer:
@@ -59,9 +81,12 @@ class HistoryBuffer:
 
 
 class MonitorService:
-    def __init__(self, diagnostics: Diagnostics | None, settings: Settings):
+    def __init__(
+        self, diagnostics: Diagnostics | None, settings: Settings, events: EventLog | None = None
+    ):
         self.diagnostics = diagnostics
         self.settings = settings
+        self.events = events
         self.history = HistoryBuffer(
             settings.history_retention_seconds, settings.history_max_records
         )
@@ -117,9 +142,10 @@ class MonitorService:
                 raw = await self.diagnostics.sample()
                 ram, swap, processes = parse_sample(raw, self.settings.max_processes)
             except (CommandError, ParseError) as exc:
-                self._mark_offline(str(exc))
+                self._mark_offline(_safe_error(exc))
                 return
             timestamp = datetime.now(UTC)
+            previous_state = self._latest.state
             self._latest = MetricsResponse(
                 state=ConnectionState.ONLINE,
                 collected_at=timestamp,
@@ -128,6 +154,8 @@ class MonitorService:
                 swap=swap,
             )
             self._processes = processes
+            if self.events is not None and previous_state == ConnectionState.OFFLINE:
+                self.events.add("tv_connection", "online")
             self.history.append(
                 HistoryPoint(
                     timestamp=timestamp,
@@ -141,6 +169,8 @@ class MonitorService:
                 self._extended_task = asyncio.create_task(self._collect_extended(timestamp))
 
     def _mark_offline(self, error: str) -> None:
+        previous_error = self._latest.error
+        previous_state = self._latest.state
         previous_time = self._latest.collected_at
         self._latest = MetricsResponse(
             state=ConnectionState.OFFLINE,
@@ -153,12 +183,21 @@ class MonitorService:
         self.history.append(
             HistoryPoint(timestamp=datetime.now(UTC), state=ConnectionState.OFFLINE)
         )
+        if self.events is not None and (
+            previous_state != ConnectionState.OFFLINE or previous_error != error
+        ):
+            self.events.add("tv_connection", "error", detail=error)
 
     async def _collect_extended(self, timestamp: datetime) -> None:
         try:
+            started_at = time.time()
             raw = await self.diagnostics.extended()
+            finished_at = time.time()
             current = parse_counters(raw, time.monotonic())
             extended = counter_rates(self._previous_counters, current)
+            (extended.uptime_seconds, extended.tv_time_utc, extended.clock_skew_seconds) = (
+                parse_tv_clock(raw, started_at, finished_at)
+            )
             self._previous_counters = current
         except (CommandError, ParseError, ValueError):
             self._previous_counters = None

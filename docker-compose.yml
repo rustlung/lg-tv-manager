@@ -1,0 +1,56 @@
+services:
+  lg-tv-manager:
+    build: .
+    image: lg-tv-manager:0.1.0-m5
+    user: "10001:10001"
+    init: true
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      APP_ENV: production
+      APP_HOST: 0.0.0.0
+      APP_PORT: 18096
+      TV_SSH_KEY_PATH: /home/app/.ssh/lg_tv_key
+      TV_SSH_KNOWN_HOSTS_PATH: /home/app/.ssh/known_hosts
+    ports:
+      - "${LAN_BIND_IP:-127.0.0.1}:${LAN_BIND_PORT:-18096}:18096"
+    volumes:
+      - type: bind
+        source: ${TV_SSH_KEY_SOURCE:-./secrets/lg_tv_key}
+        target: /home/app/.ssh/lg_tv_key
+        read_only: true
+      - type: bind
+        source: ${TV_SSH_KNOWN_HOSTS_SOURCE:-./secrets/known_hosts}
+        target: /home/app/.ssh/known_hosts
+        read_only: true
+      - type: volume
+        source: cli-profile
+        target: /home/app/.webos
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 512m
+    cpus: 1.0
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:18096/healthz', headers={'Host':'127.0.0.1:18096'}), timeout=3).close()"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"
+
+volumes:
+  cli-profile:

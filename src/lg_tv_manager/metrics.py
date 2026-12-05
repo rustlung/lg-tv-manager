@@ -36,6 +36,9 @@ class ExtendedMetrics(BaseModel):
     swap_out_kib_per_second: float | None = None
     cpu_percent: float | None = None
     io_wait_percent: float | None = None
+    uptime_seconds: float | None = None
+    tv_time_utc: datetime | None = None
+    clock_skew_seconds: float | None = None
 
 
 class MetricsResponse(BaseModel):
