@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -141,8 +142,25 @@ def create_app(
 
     @app.get("/", response_class=HTMLResponse)
     async def index(request: Request):
+        try:
+            app_version = version("lg-tv-manager")
+        except PackageNotFoundError:
+            app_version = "—"
         return templates.TemplateResponse(
-            request, "index.html", {"refresh_ms": int(settings.metrics_interval_seconds * 1000)}
+            request,
+            "index.html",
+            {
+                "refresh_ms": int(settings.metrics_interval_seconds * 1000),
+                "refresh_seconds": f"{settings.metrics_interval_seconds:g}",
+                "history_seconds": settings.history_retention_seconds,
+                "history_label": (
+                    f"{settings.history_retention_seconds // 60} мин"
+                    if settings.history_retention_seconds % 60 == 0
+                    else f"{settings.history_retention_seconds} с"
+                ),
+                "tv_host": settings.tv_host,
+                "app_version": app_version,
+            },
         )
 
     return app

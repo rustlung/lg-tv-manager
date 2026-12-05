@@ -1,78 +1,51 @@
 <!doctype html>
 <html lang="ru">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>LG TV Manager</title><link rel="stylesheet" href="/static/style.css"></head>
-<body><main><h1>LG TV Manager</h1><p id="state">Загрузка…</p><dl id="info"></dl><h2>Ресурсы</h2><dl id="metrics"></dl><p id="updated"></p><h2>Процессы</h2><table><thead><tr><th>PID</th><th>Имя</th><th>RSS, KiB</th><th>VSZ, KiB</th><th>RAM, %</th></tr></thead><tbody id="processes"></tbody></table><h2>Приложения</h2><p id="app-result" role="status"></p><div id="apps"></div><button id="close-all" type="button">Завершить все управляемые</button></main>
-<script>
-const interval = {{ refresh_ms }};
-let busy = false;
-let actionBusy = false;
-const labels = {running:'Запущено', stopped:'Не запущено', not_installed:'Не установлено', unknown:'Состояние неизвестно', offline:'Телевизор недоступен'};
-function renderApps(apps) {
-  const box = document.getElementById('apps'); box.replaceChildren();
-  for (const app of apps) {
-    const row = document.createElement('p');
-    const title = document.createElement('strong'); title.textContent = `${app.name}: ${labels[app.state] || app.state}`; row.append(title);
-    for (const [action, label] of [['launch','Запустить'], ['close','Завершить'], ['restart','Перезапустить'], ['switch','Переключить с освобождением памяти']]) {
-      const button = document.createElement('button'); button.type = 'button'; button.textContent = label;
-      button.disabled = actionBusy || app.state === 'offline' || app.state === 'unknown' || app.state === 'not_installed';
-      button.addEventListener('click', () => operate(`/api/v1/tv/apps/${encodeURIComponent(app.app_id)}/${action}`));
-      row.append(' ', button);
-    }
-    box.append(row);
-  }
-  document.getElementById('close-all').disabled = actionBusy || !apps.some(app => app.state === 'running');
-}
-async function operate(path) {
-  if (actionBusy) return;
-  if (path.endsWith('/close-all') && !confirm('Завершить все запущенные управляемые приложения?')) return;
-  actionBusy = true;
-  document.querySelectorAll('#apps button, #close-all').forEach(button => button.disabled = true);
-  const output = document.getElementById('app-result'); output.textContent = 'Выполняется…';
-  try {
-    const response = await fetch(path, {method:'POST', headers:{'X-LG-TV-Action':'1'}});
-    const data = await response.json();
-    output.textContent = data.results ? data.results.map(item => `${item.app_id || 'Все'}: ${item.detail}`).join('; ') : (data.error?.message || 'Ошибка');
-  } catch { output.textContent = 'Ошибка обращения к сервису'; }
-  finally { actionBusy = false; await refresh(); }
-}
-document.getElementById('close-all').addEventListener('click', () => operate('/api/v1/tv/apps/close-all'));
-function fields(id, rows) {
-  const box = document.getElementById(id); box.replaceChildren();
-  for (const [label, value] of rows) {
-    if (value === null || value === undefined) continue;
-    const dt = document.createElement('dt'); dt.textContent = label;
-    const dd = document.createElement('dd'); dd.textContent = value;
-    box.append(dt, dd);
-  }
-}
-async function refresh() {
-  if (busy || actionBusy) return;
-  busy = true;
-  try {
-    const [statusResponse, metricsResponse, processesResponse, appsResponse] = await Promise.all([
-      fetch('/api/v1/tv/status'), fetch('/api/v1/tv/metrics'), fetch('/api/v1/tv/processes'), fetch('/api/v1/tv/apps')
-    ]);
-    if (![statusResponse, metricsResponse, processesResponse, appsResponse].every(r => r.ok)) throw Error('HTTP');
-    const [status, metrics, processes, apps] = await Promise.all([statusResponse.json(), metricsResponse.json(), processesResponse.json(), appsResponse.json()]);
-    renderApps(apps.apps);
-    document.getElementById('state').textContent = status.state === 'online' ? 'Телевизор: Online' : 'Телевизор: Offline';
-    fields('info', status.info ? [['Профиль CLI', status.info.device_name], ['Модель', status.info.model_name], ['webOS', status.info.webos_version], ['Прошивка', status.info.firmware_version]] : []);
-    fields('metrics', metrics.is_fresh ? [
-      ['RAM используется без cache', `${metrics.ram.used_excluding_cache_mib} MiB (${metrics.ram.used_excluding_cache_percent}%)`],
-      ['RAM доступно, оценка', `${metrics.ram.available_estimate_mib} MiB`],
-      ['Swap используется', `${metrics.swap.used_mib} MiB`]
-    ] : []);
-    document.getElementById('updated').textContent = metrics.collected_at ? `Последний успешный замер: ${new Date(metrics.collected_at).toLocaleString()}${metrics.is_fresh ? '' : ' (данные устарели)'}` : 'Актуальных данных нет';
-    const body = document.getElementById('processes'); body.replaceChildren();
-    for (const p of processes.is_fresh ? processes.processes : []) {
-      const row = document.createElement('tr');
-      for (const value of [p.pid, p.name, p.rss_kib, p.vsz_kib, p.rss_of_total_ram_percent]) {
-        const cell = document.createElement('td'); cell.textContent = value; row.append(cell);
-      }
-      body.append(row);
-    }
-  } catch { document.getElementById('state').textContent = 'Ошибка обращения к сервису'; }
-  finally { busy = false; }
-}
-refresh(); setInterval(refresh, interval);
-</script></body></html>
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101117"><title>LG TV Manager</title>
+  <link rel="stylesheet" href="{{ url_for('static', path='/style.css') }}">
+  <script type="module" src="{{ url_for('static', path='/app.js') }}"></script>
+</head>
+<body data-refresh-ms="{{ refresh_ms }}" data-history-seconds="{{ history_seconds }}" data-history-label="{{ history_label }}">
+  {% include 'icons.html' %}
+  <div class="shell">
+    <header class="topbar"><div class="brand"><span class="brand-mark" aria-hidden="true"><svg><use href="#icon-tv"></use></svg></span><div><span class="eyebrow">Домашняя панель</span><strong>LG TV Manager</strong></div></div><span class="header-hint">Локальное управление</span></header>
+    <nav class="navigation" aria-label="Разделы">
+      <button class="nav-item active" type="button" data-tab="home" aria-current="page"><svg aria-hidden="true"><use href="#icon-home"></use></svg><span>Главная</span></button>
+      <button class="nav-item" type="button" data-tab="resources"><svg aria-hidden="true"><use href="#icon-chart"></use></svg><span>Ресурсы</span></button>
+      <button class="nav-item" type="button" data-tab="settings"><svg aria-hidden="true"><use href="#icon-settings"></use></svg><span>Настройки</span></button>
+    </nav>
+    <main id="main-content">
+      <section id="panel-home" class="panel active" aria-labelledby="home-title">
+        <div class="page-heading"><div><span class="eyebrow">Обзор</span><h1 id="home-title">Телевизор</h1><p id="tv-model" class="muted">Получаем сведения об устройстве…</p></div><div id="connection" class="status-pill loading" role="status"><span class="status-dot"></span><span>Подключение…</span></div></div>
+        <div id="data-notice" class="notice" role="status">Загрузка показателей…</div>
+        <div class="metric-grid" aria-label="Текущие показатели">
+          <article class="card metric-card"><div class="card-label"><svg aria-hidden="true"><use href="#icon-memory"></use></svg> Оперативная память</div><div id="ram-value" class="metric-value">—</div><div id="ram-detail" class="metric-detail">Ожидание данных</div><div class="meter"><span id="ram-meter"></span></div><p id="ram-free" class="metric-foot">—</p></article>
+          <article class="card metric-card"><div class="card-label"><svg aria-hidden="true"><use href="#icon-layers"></use></svg> Доступная RAM</div><div id="available-value" class="metric-value">—</div><div class="metric-detail">Оценка с учётом buffers и cache</div><p class="metric-foot">Не равна Linux MemAvailable</p></article>
+          <article class="card metric-card"><div class="card-label"><svg aria-hidden="true"><use href="#icon-swap"></use></svg> Swap</div><div id="swap-value" class="metric-value">—</div><div id="swap-detail" class="metric-detail">Ожидание данных</div><div class="meter"><span id="swap-meter"></span></div><p class="metric-foot">Занятый swap сам по себе не означает проблему</p></article>
+          <article class="card metric-card"><div class="card-label"><svg aria-hidden="true"><use href="#icon-cpu"></use></svg> Процессор</div><div id="cpu-value" class="metric-value">—</div><div class="metric-detail">Текущая загрузка, если доступна</div><div class="meter"><span id="cpu-meter"></span></div></article>
+        </div>
+        <div class="section-heading"><div><span class="eyebrow">Быстрые действия</span><h2>Приложения</h2></div></div>
+        <div id="app-list" class="app-grid" aria-live="polite"><div class="card empty-card">Загрузка приложений…</div></div>
+        <div class="card close-all-card"><div><strong>Освободить память</strong><p>Завершить все запущенные приложения из разрешённого списка.</p></div><button id="close-all" class="button danger" type="button" disabled><svg aria-hidden="true"><use href="#icon-power"></use></svg> Завершить все</button></div>
+        <p id="last-updated" class="timestamp">Последнее обновление: —</p>
+      </section>
+      <section id="panel-resources" class="panel" aria-labelledby="resources-title" hidden>
+        <div class="page-heading"><div><span class="eyebrow">Диагностика</span><h1 id="resources-title">Ресурсы</h1><p class="muted">Показатели телевизора и история за {{ history_label }}</p></div></div>
+        <div class="detail-grid"><article class="card"><h2>Память</h2><dl id="memory-details" class="detail-list"><dt>Состояние</dt><dd>Загрузка…</dd></dl></article><article class="card"><h2>Swap и CPU</h2><dl id="system-details" class="detail-list"><dt>Состояние</dt><dd>Загрузка…</dd></dl></article></div>
+        <div class="section-heading"><div><span class="eyebrow">Последние {{ history_label }}</span><h2>История</h2></div></div>
+        <div class="chart-grid"><article class="card chart-card"><h3>Использование RAM · МиБ</h3><div id="chart-ram" class="chart"></div></article><article class="card chart-card"><h3>Использование swap · МиБ</h3><div id="chart-swap" class="chart"></div></article><article class="card chart-card"><h3>Загрузка CPU · %</h3><div id="chart-cpu" class="chart"></div></article><article class="card chart-card"><h3>Активность swap</h3><p class="chart-subtitle">Чтение · КиБ/с</p><div id="chart-swap-in" class="chart"></div><p class="chart-subtitle">Запись · КиБ/с</p><div id="chart-swap-out" class="chart"></div></article></div>
+        <div class="section-heading"><div><span class="eyebrow">По RSS</span><h2>Процессы</h2></div></div>
+        <div class="card table-card"><p class="muted">RSS включает общие страницы памяти и не показывает уникальный расход приложения.</p><div id="process-empty" class="empty-state">Загрузка списка…</div><table id="process-table" hidden><thead><tr><th>PID</th><th>Процесс</th><th>RSS</th><th>VSZ</th><th>RAM</th></tr></thead><tbody id="process-body"></tbody></table></div>
+      </section>
+      <section id="panel-settings" class="panel" aria-labelledby="settings-title" hidden>
+        <div class="page-heading"><div><span class="eyebrow">Информация</span><h1 id="settings-title">Настройки</h1><p class="muted">Параметры локального сервиса</p></div></div>
+        <div class="detail-grid"><article class="card"><h2>Устройство</h2><dl class="detail-list"><dt>Модель</dt><dd id="setting-model">—</dd><dt>webOS</dt><dd id="setting-webos">—</dd><dt>Адрес ТВ</dt><dd>{{ tv_host }}</dd></dl></article><article class="card"><h2>Мониторинг</h2><dl class="detail-list"><dt>Интервал</dt><dd>{{ refresh_seconds }} с</dd><dt>История</dt><dd>{{ history_label }}</dd><dt>LG TV Manager</dt><dd>{{ app_version }}</dd></dl></article></div>
+        <div class="card info-card"><svg aria-hidden="true"><use href="#icon-info"></use></svg><div><h2>Ограничения Developer Mode</h2><p>Управление доступно только для приложений из разрешённого списка. YouTube и системные процессы здесь не завершаются. Root-доступ не требуется.</p></div></div>
+      </section>
+    </main>
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  </div>
+  <dialog id="confirm-dialog" aria-labelledby="confirm-title"><h2 id="confirm-title">Завершить все приложения?</h2><p>Запущенные управляемые приложения будут закрыты. Их данные и настройки сохранятся.</p><div class="dialog-actions"><button id="cancel-close" type="button" class="button secondary">Отмена</button><button id="confirm-close" type="button" class="button danger">Завершить все</button></div></dialog>
+</body>
+</html>
