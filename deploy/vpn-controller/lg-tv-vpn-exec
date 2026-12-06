@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+if [ "$#" -eq 1 ]; then
+    case "$1" in
+        status|profiles|recover) ;;
+        *) exit 2 ;;
+    esac
+elif [ "$#" -eq 2 ] && [ "$1" = switch ]; then
+    case "$2" in
+        *[!0123456789abcdef]*|'') exit 2 ;;
+    esac
+    [ "${#2}" -eq 64 ] || exit 2
+else
+    exit 2
+fi
+exec /home/rustlung/services/tv-vpn/.profile-venv/bin/python -I -m lg_tv_manager.vpn_executor "$@"

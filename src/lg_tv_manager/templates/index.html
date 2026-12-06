@@ -13,6 +13,7 @@
     <nav class="navigation" aria-label="Разделы">
       <button class="nav-item active" type="button" data-tab="home" aria-current="page"><svg aria-hidden="true"><use href="#icon-home"></use></svg><span>Главная</span></button>
       <button class="nav-item" type="button" data-tab="resources"><svg aria-hidden="true"><use href="#icon-chart"></use></svg><span>Ресурсы</span></button>
+      <button class="nav-item" type="button" data-tab="vpn"><svg aria-hidden="true"><use href="#icon-switch"></use></svg><span>VPN</span></button>
       <button class="nav-item" type="button" data-tab="settings"><svg aria-hidden="true"><use href="#icon-settings"></use></svg><span>Настройки</span></button>
     </nav>
     <main id="main-content">
@@ -38,6 +39,14 @@
         <div class="section-heading"><div><span class="eyebrow">По RSS</span><h2>Процессы</h2></div></div>
         <div class="card table-card"><p class="muted">RSS включает общие страницы памяти и не показывает уникальный расход приложения.</p><div id="process-empty" class="empty-state">Загрузка списка…</div><table id="process-table" hidden><thead><tr><th>PID</th><th>Процесс</th><th>RSS</th><th>VSZ</th><th>RAM</th></tr></thead><tbody id="process-body"></tbody></table></div>
       </section>
+      <section id="panel-vpn" class="panel" aria-labelledby="vpn-title" hidden>
+        <div class="page-heading"><div><span class="eyebrow">Домашний шлюз</span><h1 id="vpn-title">VPN</h1><p class="muted">Выбор профиля для существующего Xray-шлюза</p></div><div id="vpn-controller" class="status-pill loading" role="status"><span class="status-dot"></span><span>Загрузка…</span></div></div>
+        <div id="vpn-notice" class="notice" role="status">Получаем состояние контроллера…</div>
+        <div class="detail-grid"><article class="card"><h2>Соединение</h2><dl id="vpn-details" class="detail-list"><dt>Состояние</dt><dd>Загрузка…</dd></dl><p class="metric-foot">Проверка через SOCKS5 относится только к проверенному ресурсу.</p></article><article class="card"><h2>Переключение</h2><div id="vpn-operation" class="vpn-operation" role="status">Операций пока нет</div></article></div>
+        <div class="section-heading"><div><span class="eyebrow">Доступные серверы</span><h2>Профили <span id="vpn-count"></span></h2></div></div>
+        <label class="vpn-search-label" for="vpn-search">Поиск по названию</label><input id="vpn-search" class="vpn-search" type="search" autocomplete="off" placeholder="Найти профиль">
+        <div id="vpn-profiles" class="vpn-profile-list" aria-live="polite">Загрузка профилей…</div>
+      </section>
       <section id="panel-settings" class="panel" aria-labelledby="settings-title" hidden>
         <div class="page-heading"><div><span class="eyebrow">Информация</span><h1 id="settings-title">Настройки</h1><p class="muted">Параметры локального сервиса</p></div></div>
         <div class="detail-grid"><article class="card"><h2>Устройство</h2><dl class="detail-list"><dt>Модель</dt><dd id="setting-model">—</dd><dt>webOS</dt><dd id="setting-webos">—</dd><dt>Адрес ТВ</dt><dd>{{ tv_host }}</dd></dl></article><article class="card"><h2>Мониторинг</h2><dl class="detail-list"><dt>Интервал</dt><dd>{{ refresh_seconds }} с</dd><dt>История</dt><dd>{{ history_label }}</dd><dt>LG TV Manager</dt><dd>{{ app_version }}</dd></dl></article></div>
@@ -48,5 +57,6 @@
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   </div>
   <dialog id="confirm-dialog" aria-labelledby="confirm-title"><h2 id="confirm-title">Завершить все приложения?</h2><p>Запущенные управляемые приложения будут закрыты. Их данные и настройки сохранятся.</p><div class="dialog-actions"><button id="cancel-close" type="button" class="button secondary">Отмена</button><button id="confirm-close" type="button" class="button danger">Завершить все</button></div></dialog>
+  <dialog id="vpn-dialog" aria-labelledby="vpn-dialog-title"><h2 id="vpn-dialog-title">Переключить VPN?</h2><p id="vpn-dialog-text">Во время переключения соединение кратковременно прервётся.</p><div class="dialog-actions"><button id="vpn-cancel" type="button" class="button secondary">Отмена</button><button id="vpn-confirm" type="button" class="button primary">Переключить</button></div></dialog>
 </body>
 </html>

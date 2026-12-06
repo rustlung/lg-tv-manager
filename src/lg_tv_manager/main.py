@@ -24,6 +24,17 @@ from lg_tv_manager.services.apps import (
 )
 from lg_tv_manager.services.monitor import MonitorService
 from lg_tv_manager.services.tv import TvService
+from lg_tv_manager.vpn_client import (
+    OPERATION_ID,
+    VpnOperationResponse,
+    VpnProfiles,
+    VpnService,
+    VpnSocketClient,
+    VpnStatus,
+    VpnSwitchRequest,
+    VpnSwitchResponse,
+    VpnUnavailable,
+)
 
 PACKAGE_DIR = Path(__file__).parent
 
@@ -33,6 +44,7 @@ def create_app(
     tv_service: TvService | None = None,
     monitor_service: MonitorService | None = None,
     app_service: AppService | None = None,
+    vpn_service: VpnService | None = None,
 ) -> FastAPI:
     settings = settings or Settings()
     events = EventLog(settings.event_log_max_records)
@@ -76,6 +88,16 @@ def create_app(
 
     app.state.monitor_service = monitor_service
     app.state.events = events
+    app.state.vpn_service = vpn_service or VpnService(
+        VpnSocketClient(
+            settings.vpn_socket_path,
+            settings.vpn_connect_timeout_seconds,
+            settings.vpn_request_timeout_seconds,
+        )
+        if settings.vpn_enabled
+        else None,
+        events,
+    )
     cli = WebOsCli(settings.webos_device_name, settings.command_timeout_seconds)
     app.state.tv_service = tv_service or TvService(cli)
     app.state.app_service = app_service or AppService(
@@ -125,6 +147,75 @@ def create_app(
     async def recent_events(request: Request):
         return request.app.state.events.recent()
 
+    def vpn_error(code: str, status: int) -> JSONResponse:
+        messages = {
+            "controller_unavailable": "VPN Controller недоступен",
+            "busy": "Переключение уже выполняется",
+            "profile_not_found": "Профиль не найден",
+            "recovery_required": "Требуется восстановление VPN",
+            "operation_not_found": "Операция не найдена",
+            "invalid_operation": "Недопустимый идентификатор операции",
+        }
+        return JSONResponse(
+            status_code=status, content={"error": {"code": code, "message": messages[code]}}
+        )
+
+    @app.get("/api/v1/vpn/status", response_model=VpnStatus)
+    async def vpn_status(request: Request):
+        try:
+            return await request.app.state.vpn_service.call("status")
+        except VpnUnavailable:
+            return VpnStatus(controller_available=False)
+
+    @app.get("/api/v1/vpn/profiles", response_model=VpnProfiles)
+    async def vpn_profiles(request: Request):
+        try:
+            result = await request.app.state.vpn_service.call("profiles")
+        except VpnUnavailable:
+            return vpn_error("controller_unavailable", 503)
+        if result.get("code"):
+            return vpn_error("controller_unavailable", 503)
+        return result
+
+    @app.post("/api/v1/vpn/switch", response_model=VpnSwitchResponse)
+    async def vpn_switch(request: Request, body: VpnSwitchRequest):
+        try:
+            result = await request.app.state.vpn_service.switch(body.profile_id)
+        except VpnUnavailable:
+            return vpn_error("controller_unavailable", 503)
+        code = result.get("code")
+        if code == "accepted":
+            return JSONResponse(
+                status_code=202, content=VpnSwitchResponse.model_validate(result).model_dump()
+            )
+        return vpn_error(
+            code
+            if code in {"busy", "profile_not_found", "recovery_required"}
+            else "controller_unavailable",
+            {"busy": 409, "profile_not_found": 404}.get(code, 503),
+        )
+
+    @app.get("/api/v1/vpn/operations/last", response_model=VpnOperationResponse)
+    async def vpn_last_operation(request: Request):
+        try:
+            return await request.app.state.vpn_service.call("last")
+        except VpnUnavailable:
+            return vpn_error("controller_unavailable", 503)
+
+    @app.get("/api/v1/vpn/operations/{operation_id}", response_model=VpnOperationResponse)
+    async def vpn_operation(request: Request, operation_id: str):
+        if not OPERATION_ID.fullmatch(operation_id):
+            return vpn_error("invalid_operation", 422)
+        try:
+            result = await request.app.state.vpn_service.call(
+                "operation", operation_id=operation_id
+            )
+        except VpnUnavailable:
+            return vpn_error("controller_unavailable", 503)
+        if result.get("code") == "operation_not_found":
+            return vpn_error("operation_not_found", 404)
+        return result
+
     @app.post("/api/v1/tv/apps/close-all", response_model=OperationResponse)
     async def close_all(request: Request):
         result = await request.app.state.app_service.operate("close-all")
@@ -168,6 +259,7 @@ def create_app(
                 ),
                 "tv_host": settings.tv_host,
                 "app_version": app_version,
+                "vpn_enabled": settings.vpn_enabled,
             },
         )
 

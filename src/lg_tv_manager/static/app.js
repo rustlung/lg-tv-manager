@@ -5,7 +5,7 @@ const refreshMs = Math.max(1000, Number(document.body.dataset.refreshMs) || 5000
 const retentionMs = (Number(document.body.dataset.historySeconds) || 1800) * 1000;
 const historyLabel = document.body.dataset.historyLabel || '30 мин';
 const labels = {running:'Запущено', stopped:'Не запущено', not_installed:'Не установлено', unknown:'Состояние неизвестно', offline:'Телевизор недоступен'};
-const state = {tab:'home', actionBusy:false, refreshPromise:null, timer:null, toastTimer:null, info:null, metrics:null, apps:[]};
+const state = {tab:'home', actionBusy:false, refreshPromise:null, timer:null, toastTimer:null, info:null, metrics:null, apps:[], vpnProfiles:[], vpnStatus:null, vpnBusy:false, vpnTarget:null};
 const number = value => new Intl.NumberFormat('ru-RU', {maximumFractionDigits:1}).format(value);
 const percent = value => value == null ? '—' : `${number(value)} %`;
 const time = value => value ? new Date(value).toLocaleString('ru-RU', {dateStyle:'short', timeStyle:'medium'}) : '—';
@@ -158,7 +158,7 @@ function renderHistory(points) {
 function renderEvents(events) {
   const list = $('event-list'); list.replaceChildren();
   if (!events?.length) { const item = document.createElement('li'); item.textContent = 'Событий пока нет'; list.append(item); return; }
-  const kinds = {tv_connection:'Соединение с ТВ', launch:'Запуск', close:'Завершение', restart:'Перезапуск', switch:'Переключение', 'close-all':'Завершение всех'};
+  const kinds = {tv_connection:'Соединение с ТВ', launch:'Запуск', close:'Завершение', restart:'Перезапуск', switch:'Переключение', 'close-all':'Завершение всех', vpn_controller:'VPN Controller', vpn_switch:'Переключение VPN', vpn_switch_request:'Запрос VPN'};
   const results = {success:'Выполнено', partial:'Частично', error:'Ошибка', online:'В сети'};
   for (const event of events) {
     const item = document.createElement('li');
@@ -180,7 +180,73 @@ async function getOptional(path) {
   catch { return null; }
 }
 
+const vpnResultLabels = {switched:'Профиль переключён', already_active:'Конфигурация уже активна; соединение этим не подтверждено', validation_failed:'Конфигурация не прошла проверку', activation_failed:'Ошибка активации', connection_failed:'Соединение недоступно', connection_failed_rolled_back:'Соединение недоступно, выполнен откат', restore_failed:'Не удалось восстановить конфигурацию', restored_connection_unavailable:'Конфигурация восстановлена, но соединение недоступно', executor_unavailable:'Исполнитель недоступен', interrupted:'Операция прервана', profile_not_found:'Профиль не найден'};
+
+function renderVpnProfiles() {
+  const list = $('vpn-profiles'); list.replaceChildren();
+  const query = $('vpn-search').value.trim().toLocaleLowerCase('ru-RU');
+  const filtered = state.vpnProfiles.filter(profile => profile.name.toLocaleLowerCase('ru-RU').includes(query));
+  setText('vpn-count', `(${state.vpnProfiles.length})`);
+  if (!filtered.length) { list.textContent = query ? 'Совпадений нет' : 'Профилей пока нет'; return; }
+  const active = state.vpnStatus?.vpn?.active_profile_ids || [];
+  const locked = state.vpnBusy || !state.vpnStatus?.controller_available || state.vpnStatus?.operation?.state === 'running' || state.vpnStatus?.recovery_required;
+  for (const profile of filtered) {
+    const card = document.createElement('article'); card.className = 'card vpn-profile';
+    const name = document.createElement('strong'); name.textContent = profile.name;
+    const hint = document.createElement('span'); hint.className = 'muted'; hint.textContent = active.includes(profile.id) ? 'Текущая конфигурация' : 'Доступен для выбора';
+    const choose = document.createElement('button'); choose.type = 'button'; choose.className = 'button primary'; choose.textContent = 'Переключить';
+    choose.disabled = locked || active.includes(profile.id);
+    choose.addEventListener('click', () => { state.vpnTarget = profile; setText('vpn-dialog-text', `Выбран профиль «${profile.name}». Во время переключения соединение кратковременно прервётся.`); $('vpn-dialog').showModal(); });
+    card.append(name, hint, choose); list.append(card);
+  }
+}
+
+function renderVpn(status, profiles) {
+  state.vpnStatus = status;
+  if (profiles) state.vpnProfiles = profiles.profiles || [];
+  const available = Boolean(status?.controller_available);
+  const pill = $('vpn-controller'); pill.className = `status-pill ${available ? 'online' : 'offline'}`;
+  pill.lastElementChild.textContent = available ? 'Контроллер доступен' : 'Контроллер недоступен';
+  const vpn = status?.vpn;
+  const activeIds = vpn?.active_profile_ids || [];
+  const activeNames = state.vpnProfiles.filter(profile => activeIds.includes(profile.id)).map(profile => profile.name);
+  const activeLabel = vpn?.active_state === 'known' ? (activeNames[0] || 'Известный профиль') : vpn?.active_state === 'ambiguous' ? `Неоднозначно: ${activeNames.join(', ') || activeIds.length + ' профиля'}` : vpn?.active_state === 'external' ? 'Внешняя конфигурация' : 'Неизвестно';
+  rows('vpn-details', [
+    ['Xray', vpn?.xray_running == null ? 'Неизвестно' : vpn.xray_running ? 'Запущен' : 'Не запущен'],
+    ['SOCKS5', vpn?.proxy_reachable == null ? 'Неизвестно' : vpn.proxy_reachable ? 'Проверенный ресурс доступен' : 'Нет соединения'],
+    ['Активный профиль', activeLabel],
+    ['Последняя проверка', time(vpn?.checked_at)],
+    ['Последняя синхронизация', time(vpn?.synced_at || profiles?.synced_at)],
+  ]);
+  const notice = $('vpn-notice'); notice.className = `notice ${!available ? 'offline' : status.recovery_required ? 'error' : vpn?.proxy_reachable ? 'fresh' : 'stale'}`;
+  notice.textContent = !available ? 'VPN Controller недоступен. Телевизор продолжает работать независимо от него.' : status.recovery_required ? 'Требуется восстановление VPN. Переключение временно недоступно.' : vpn?.proxy_reachable ? 'Соединение с проверенным ресурсом доступно' : vpn?.proxy_reachable === false ? 'Проверенный ресурс недоступен' : 'Состояние соединения неизвестно';
+  const operation = status?.operation || status?.last_operation;
+  const result = operation?.result;
+  setText('vpn-operation', !operation ? 'Операций пока нет' : operation.state === 'running' ? `Выполняется переключение · ${time(operation.started_at)}` : `${vpnResultLabels[result?.code] || 'Операция завершена'}${result?.rollback ? ` · Откат: ${result.rollback.connection_restored ? 'соединение восстановлено' : result.rollback.file_restored ? 'файл восстановлен, соединение не подтверждено' : 'не подтверждён'}` : ''}`);
+  renderVpnProfiles();
+}
+
+async function loadVpn() {
+  const status = await getOptional('/api/v1/vpn/status');
+  if (document.hidden || state.tab !== 'vpn') return;
+  const profiles = status?.controller_available ? await getOptional('/api/v1/vpn/profiles') : null;
+  renderVpn(status, profiles);
+}
+
+async function switchVpn() {
+  const profile = state.vpnTarget; state.vpnTarget = null;
+  if (!profile || state.vpnBusy) return;
+  state.vpnBusy = true; renderVpnProfiles();
+  try {
+    const response = await fetch('/api/v1/vpn/switch', {method:'POST', headers:{'X-LG-TV-Action':'1','Content-Type':'application/json'}, body:JSON.stringify({profile_id:profile.id})});
+    const data = await response.json();
+    toast(response.ok ? 'Переключение запущено' : data.error?.message || 'Переключение не выполнено', !response.ok);
+  } catch { toast('VPN Controller недоступен', true); }
+  finally { state.vpnBusy = false; if (state.tab === 'vpn') await refresh(); }
+}
+
 async function loadData() {
+  if (state.tab === 'vpn') { await loadVpn(); return; }
   renderStatus(await getOptional('/api/v1/tv/status'));
   if (document.hidden) return;
   renderMetrics(await getOptional('/api/v1/tv/metrics'));
@@ -255,6 +321,9 @@ const dialog = $('confirm-dialog');
 $('close-all').addEventListener('click', () => { if (!state.actionBusy) dialog.showModal(); });
 $('cancel-close').addEventListener('click', () => dialog.close());
 $('confirm-close').addEventListener('click', () => { dialog.close(); operate('/api/v1/tv/apps/close-all'); });
+$('vpn-search').addEventListener('input', renderVpnProfiles);
+$('vpn-cancel').addEventListener('click', () => $('vpn-dialog').close());
+$('vpn-confirm').addEventListener('click', () => { $('vpn-dialog').close(); switchVpn(); });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { clearTimeout(state.timer); state.timer = null; }
   else if (state.refreshPromise) state.refreshPromise.then(() => refresh());

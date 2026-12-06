@@ -1,0 +1,8 @@
+# Add only when the host VPN Controller socket directory is installed.
+services:
+  lg-tv-manager:
+    volumes:
+      - type: bind
+        source: ${VPN_SOCKET_DIR:-/run/lg-tv-vpn}
+        target: /run/lg-tv-vpn
+        read_only: true

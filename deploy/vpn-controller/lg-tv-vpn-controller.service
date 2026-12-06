@@ -1,0 +1,25 @@
+[Unit]
+Description=LG TV VPN controller
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=lg-tv-controller
+Group=lg-tv-socket
+ExecStart=/opt/lg-tv-vpn-controller/venv/bin/python -m lg_tv_manager.vpn_controller
+Restart=on-failure
+RestartSec=5
+RuntimeDirectory=lg-tv-vpn
+RuntimeDirectoryMode=0750
+StateDirectory=lg-tv-vpn-controller
+StateDirectoryMode=0700
+UMask=0007
+ProtectSystem=strict
+# Needed by the sudo-launched executor inside this service's mount namespace.
+# DAC still denies lg-tv-controller direct access to the owner's 0700 directory.
+ReadWritePaths=/run/lg-tv-vpn /var/lib/lg-tv-vpn-controller /home/rustlung/services/tv-vpn
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

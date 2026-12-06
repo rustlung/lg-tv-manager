@@ -1,0 +1,1 @@
+lg-tv-controller ALL=(rustlung) NOPASSWD: /usr/local/libexec/lg-tv-vpn-exec *

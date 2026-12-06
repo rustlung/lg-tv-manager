@@ -35,6 +35,10 @@ class Settings(BaseSettings):
         default_factory=lambda: ["http://127.0.0.1:18096", "http://localhost:18096"]
     )
     event_log_max_records: int = Field(default=100, ge=10, le=1000)
+    vpn_enabled: bool = False
+    vpn_socket_path: Path = Path("/run/lg-tv-vpn/controller.sock")
+    vpn_connect_timeout_seconds: float = Field(default=2, gt=0, le=10)
+    vpn_request_timeout_seconds: float = Field(default=10, gt=0, le=45)
     managed_apps: dict[str, str] = Field(
         default_factory=lambda: {
             "com.tbsniller.smarttwitchwebostv.m1": "SmartTwitch Legacy",
