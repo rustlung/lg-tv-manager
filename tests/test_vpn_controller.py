@@ -4,7 +4,8 @@ import os
 
 import pytest
 
-from lg_tv_manager.vpn_controller import Controller
+from lg_tv_manager import vpn_controller
+from lg_tv_manager.vpn_controller import Controller, Executor
 from lg_tv_manager.vpn_executor import execute, profiles, status
 from lg_tv_manager.vpn_store import import_upload
 
@@ -30,6 +31,48 @@ class FakeExecutor:
             return {"profiles": [{"id": "a" * 64, "name": "Тест"}], "synced_at": None}
         await self.gate.wait()
         return {"code": "switched"}
+
+
+def test_executor_sudo_argv_and_safe_diagnostics(monkeypatch):
+    calls = []
+
+    class Process:
+        returncode = 0
+
+        async def communicate(self):
+            return b'{"code":"no_recovery_needed"}', b"SENSITIVE sudo stderr"
+
+    async def spawn(*argv, **kwargs):
+        calls.append((argv, kwargs))
+        return Process()
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", spawn)
+    executor = Executor()
+    assert asyncio.run(executor.call("recover")) == {"code": "no_recovery_needed"}
+    assert calls[0][0] == (
+        "sudo",
+        "-n",
+        "-u",
+        "rustlung",
+        "/usr/local/libexec/lg-tv-vpn-exec",
+        "recover",
+    )
+    assert calls[0][1]["stderr"] == asyncio.subprocess.PIPE
+    assert asyncio.run(executor.call("switch", "a" * 64)) == {"code": "no_recovery_needed"}
+    assert calls[1][0][-2:] == ("switch", "a" * 64)
+
+    class FailedProcess(Process):
+        returncode = 1
+
+    async def failed_spawn(*argv, **kwargs):
+        return FailedProcess()
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", failed_spawn)
+    warnings = []
+    monkeypatch.setattr(vpn_controller.logger, "warning", lambda *args: warnings.append(args))
+    assert asyncio.run(executor.call("status")) == {"code": "executor_unavailable"}
+    assert warnings == [("vpn executor action=%s reason=nonzero_exit exit_code=%s", "status", 1)]
+    assert "SENSITIVE" not in repr(warnings)
 
 
 def test_switch_busy_reconnect_and_cache(tmp_path):

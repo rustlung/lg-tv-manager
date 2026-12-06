@@ -20,25 +20,38 @@ class Executor:
         self.path = path
 
     async def call(self, action: str, identity: str | None = None) -> dict:
-        argv = ["sudo", "-n", self.path, action]
+        argv = ["sudo", "-n", "-u", "rustlung", self.path, action]
         if identity is not None:
             argv.append(identity)
         try:
             process = await asyncio.create_subprocess_exec(
-                *argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL
+                *argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
             )
             output, _ = await asyncio.wait_for(
                 process.communicate(), 600 if action in {"switch", "recover"} else 40
             )
             if len(output) > 65536:
                 raise ValueError("oversized response")
-            return (
-                json.loads(output) if process.returncode == 0 else {"code": "executor_unavailable"}
-            )
-        except (TimeoutError, OSError, ValueError):
+            if process.returncode != 0:
+                logger.warning(
+                    "vpn executor action=%s reason=nonzero_exit exit_code=%s",
+                    action,
+                    process.returncode,
+                )
+                return {"code": "executor_unavailable"}
+            return json.loads(output)
+        except (TimeoutError, OSError, ValueError) as exc:
             if "process" in locals() and process.returncode is None:
                 process.kill()
                 await process.communicate()
+            reason = (
+                "timeout"
+                if isinstance(exc, TimeoutError)
+                else "invalid_response"
+                if isinstance(exc, ValueError)
+                else "spawn_error"
+            )
+            logger.warning("vpn executor action=%s reason=%s", action, reason)
             return {"code": "executor_unavailable"}
 
 

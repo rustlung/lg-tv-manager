@@ -61,7 +61,11 @@ sudo install -o root -g root -m 755 ~/services/lg-tv-manager/deploy/vpn-controll
 sudo install -o root -g root -m 440 ~/services/lg-tv-manager/deploy/vpn-controller/sudoers-lg-tv-vpn-controller /etc/sudoers.d/lg-tv-vpn-controller
 sudo visudo -cf /etc/sudoers.d/lg-tv-vpn-controller
 sudo install -o root -g root -m 644 ~/services/lg-tv-manager/deploy/vpn-controller/lg-tv-vpn-controller.service /etc/systemd/system/lg-tv-vpn-controller.service
+sudo systemctl cat lg-tv-vpn-controller.service
+# Если временный override.conf содержит только ReadWritePaths=/run/sudo:
+# sudo rm /etc/systemd/system/lg-tv-vpn-controller.service.d/override.conf
 sudo systemctl daemon-reload
+sudo systemctl restart lg-tv-vpn-controller.service
 sudo systemctl enable --now lg-tv-vpn-controller.service
 sudo systemctl status lg-tv-vpn-controller.service
 sudo stat -c '%U %G %a %n' /run/lg-tv-vpn /run/lg-tv-vpn/controller.sock /usr/local/libexec/lg-tv-vpn-exec /etc/sudoers.d/lg-tv-vpn-controller
@@ -85,10 +89,26 @@ docker compose -f docker-compose.yml -f docker-compose.vpn.yml logs --tail=80 lg
 
 ## Диагностика и откат
 
+Для уже развёрнутого контроллера обновить его Python-код и основной unit без изменения VPN-конфигурации:
+
+```bash
+sudo /opt/lg-tv-vpn-controller/venv/bin/python -m pip install --force-reinstall --no-deps ~/services/lg-tv-manager
+sudo install -o root -g root -m 644 ~/services/lg-tv-manager/deploy/vpn-controller/lg-tv-vpn-controller.service /etc/systemd/system/lg-tv-vpn-controller.service
+sudo systemctl cat lg-tv-vpn-controller.service
+# Удалить временный override.conf только после проверки, что он содержит лишь ReadWritePaths=/run/sudo:
+# sudo rm /etc/systemd/system/lg-tv-vpn-controller.service.d/override.conf
+sudo systemctl daemon-reload
+sudo systemctl restart lg-tv-vpn-controller.service
+sudo journalctl -u lg-tv-vpn-controller -n 50 --no-pager
+```
+
+`restart` повторит startup recovery. При незавершённой операции он может перезапустить Xray и кратковременно прервать соединения; при обычном состоянии работающий Xray не переключается.
+
 - «Контроллер недоступен»: `sudo systemctl status lg-tv-vpn-controller.service`, `sudo journalctl -u lg-tv-vpn-controller -n 100`, права каталога и сокета, `VPN_ENABLED`, Compose override и GID 10001.
 - `recovery_required`: проверить состояние Xray и журнал; после устранения причины перезапустить контроллер для повторного `recover`. Не удалять журнал переключения вручную.
 - Профилей нет: повторить `-SyncAll`, проверить права `profile-incoming` и `profile-store`, дату `synced_at` и владельца `.profile-venv`.
 - Ошибка запуска исполнителя: проверить `sudo visudo -cf`, фиксированный путь launcher, владельца/права его файла и путь Python в `.profile-venv`.
+- `executor_unavailable` при работающем ручном вызове: проверить, что установленный Python контроллера обновлён и запускает `sudo -n -u rustlung`, а основной unit разрешает `/run/sudo` через `ReadWritePaths`. После установки unit удалить только временный drop-in с тем же разрешением, выполнить `daemon-reload` и `restart`; проверить `systemctl cat` и безопасный код причины в journald. Не выводить сырой stderr Xray.
 - Отключение интеграции без изменения Xray: установить `VPN_ENABLED=false`, запускать только базовый `docker-compose.yml` и пересоздать LG TV Manager.
 - Возврат PowerShell: восстановить `.before-m6` вместе с исходным серверным `update-config.sh` **только после остановки использования нового протокола**. Старый скрипт имеет гонку записи `candidate.json` и не должен работать параллельно с новым. Перед восстановлением активной конфигурации вручную проверить `config.json`, `previous.json` и состояние Xray; такое восстановление может прервать соединения.
 

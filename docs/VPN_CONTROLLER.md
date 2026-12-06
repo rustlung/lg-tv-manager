@@ -16,7 +16,11 @@ sudo install -o root -g root -m 755 ~/services/lg-tv-manager/deploy/vpn-controll
 sudo install -o root -g root -m 440 ~/services/lg-tv-manager/deploy/vpn-controller/sudoers-lg-tv-vpn-controller /etc/sudoers.d/lg-tv-vpn-controller
 sudo visudo -cf /etc/sudoers.d/lg-tv-vpn-controller
 sudo install -o root -g root -m 644 ~/services/lg-tv-manager/deploy/vpn-controller/lg-tv-vpn-controller.service /etc/systemd/system/lg-tv-vpn-controller.service
+sudo systemctl cat lg-tv-vpn-controller.service
+# Если временный drop-in содержит только ReadWritePaths=/run/sudo, удалите именно этот файл:
+# sudo rm /etc/systemd/system/lg-tv-vpn-controller.service.d/override.conf
 sudo systemctl daemon-reload
+sudo systemctl restart lg-tv-vpn-controller.service
 sudo systemctl enable --now lg-tv-vpn-controller.service
 sudo systemctl status lg-tv-vpn-controller.service
 sudo ls -ld /run/lg-tv-vpn
@@ -34,6 +38,8 @@ sudo ls -l /run/lg-tv-vpn/controller.sock
 ## Привилегии и диагностика
 
 Сервис работает как `lg-tv-controller`, без членства в группе `docker` и без доступа к файлам VPN. Только root-owned `/usr/local/libexec/lg-tv-vpn-exec` запускается через узкое правило sudo от имени владельца VPN-шлюза. Исполнитель принимает фиксированные действия `status`, `profiles`, `recover`, `switch <64 hex>` и вызывает существующий механизм M6.3. Режим `upload` недоступен через сокет и исполнитель. Пользователь `rustlung` имеет доступ к конфигурациям и Docker Compose; если он состоит в группе `docker`, это фактически привилегии уровня root. Компрометация исполнителя или изменяемого им Python-окружения может затронуть хост. Контроллеру не передаются Docker Socket, SSH-ключ хоста или конфигурации.
+
+Контроллер вызывает launcher как `sudo -n -u rustlung /usr/local/libexec/lg-tv-vpn-exec <action>`. Unit с `ProtectSystem=strict` разрешает запись в `/run/sudo` для служебных timestamp-файлов sudo. Диагностика исполнителя журналирует только действие, категорию ошибки и код завершения; stderr sudo и Xray не записываются. После установки обновлённого unit удалите временный drop-in `ReadWritePaths=/run/sudo`, если он не содержит других нужных параметров, чтобы не хранить два источника настройки.
 
 Журнал контроллера доступен через `sudo journalctl -u lg-tv-vpn-controller -n 100`. В нём сохраняются только коды операций. При `recovery_required` проверьте состояние Xray и журнал, затем выполните `sudo systemctl restart lg-tv-vpn-controller.service` для повторного восстановления. Владелец шлюза также может запустить `lg_tv_manager.vpn_switch recover` вручную. Восстановление может перезапустить Xray и кратковременно прервать соединения. Не удаляйте `.switch-state.json` и `previous.json` до выяснения причины. Через socket операция `recover` недоступна.
 

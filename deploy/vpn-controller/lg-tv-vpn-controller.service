@@ -18,7 +18,7 @@ UMask=0007
 ProtectSystem=strict
 # Needed by the sudo-launched executor inside this service's mount namespace.
 # DAC still denies lg-tv-controller direct access to the owner's 0700 directory.
-ReadWritePaths=/run/lg-tv-vpn /var/lib/lg-tv-vpn-controller /home/rustlung/services/tv-vpn
+ReadWritePaths=/run/lg-tv-vpn /run/sudo /var/lib/lg-tv-vpn-controller /home/rustlung/services/tv-vpn
 PrivateTmp=yes
 
 [Install]
