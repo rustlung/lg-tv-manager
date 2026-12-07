@@ -41,6 +41,28 @@ class ExtendedMetrics(BaseModel):
     clock_skew_seconds: float | None = None
 
 
+class NetworkMetrics(BaseModel):
+    interface: str | None = None
+    operstate: str | None = None
+    carrier: bool | None = None
+    mtu: int | None = None
+    gateway_ipv4: str | None = None
+    rx_bytes: int | None = None
+    tx_bytes: int | None = None
+    rx_packets: int | None = None
+    tx_packets: int | None = None
+    rx_errors: int | None = None
+    tx_errors: int | None = None
+    rx_dropped: int | None = None
+    tx_dropped: int | None = None
+    wifi_link_quality_raw: float | None = None
+    wifi_signal_dbm: float | None = None
+    wifi_noise_dbm: float | None = None
+    wifi_snr_db: float | None = None
+    rx_bytes_per_second: float | None = None
+    tx_bytes_per_second: float | None = None
+
+
 class MetricsResponse(BaseModel):
     state: ConnectionState
     collected_at: datetime | None = None
@@ -48,6 +70,7 @@ class MetricsResponse(BaseModel):
     ram: RamMetrics | None = None
     swap: SwapMetrics | None = None
     extended: ExtendedMetrics = ExtendedMetrics()
+    network: NetworkMetrics | None = None
     error: str | None = None
 
 
@@ -65,6 +88,7 @@ class HistoryPoint(BaseModel):
     ram_available_estimate_mib: int | None = None
     swap_used_mib: int | None = None
     extended: ExtendedMetrics = ExtendedMetrics()
+    network: NetworkMetrics | None = None
 
 
 class HistoryResponse(BaseModel):

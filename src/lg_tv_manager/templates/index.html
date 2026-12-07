@@ -6,7 +6,7 @@
   <link rel="stylesheet" href="{{ url_for('static', path='/style.css') }}">
   <script type="module" src="{{ url_for('static', path='/app.js') }}"></script>
 </head>
-<body data-refresh-ms="{{ refresh_ms }}" data-history-seconds="{{ history_seconds }}" data-history-label="{{ history_label }}">
+<body data-refresh-ms="{{ refresh_ms }}" data-history-seconds="{{ history_seconds }}" data-history-label="{{ history_label }}" data-tv-host="{{ tv_host }}">
   {% include 'icons.html' %}
   <div class="shell">
     <header class="topbar"><div class="brand"><span class="brand-mark" aria-hidden="true"><svg><use href="#icon-tv"></use></svg></span><div><span class="eyebrow">Домашняя панель</span><strong>LG TV Manager</strong></div></div><span class="header-hint">Локальное управление</span></header>
@@ -34,6 +34,9 @@
       <section id="panel-resources" class="panel" aria-labelledby="resources-title" hidden>
         <div class="page-heading"><div><span class="eyebrow">Диагностика</span><h1 id="resources-title">Ресурсы</h1><p class="muted">Показатели телевизора и история за {{ history_label }}</p></div></div>
         <div class="detail-grid"><article class="card"><h2>Память</h2><dl id="memory-details" class="detail-list"><dt>Состояние</dt><dd>Загрузка…</dd></dl></article><article class="card"><h2>Swap, CPU и время ТВ</h2><dl id="system-details" class="detail-list"><dt>Состояние</dt><dd>Загрузка…</dd></dl><p id="clock-warning" class="clock-warning" role="status" hidden></p></article></div>
+        <div class="section-heading"><div><span class="eyebrow">Пассивные счётчики</span><h2>Сеть</h2></div></div>
+        <div class="card"><dl id="network-details" class="detail-list"><dt>Состояние</dt><dd>Загрузка…</dd></dl><p class="metric-foot">Скорость рассчитана по счётчикам интерфейса. Адрес ТВ задан в настройках подключения.</p></div>
+        <div class="chart-grid network-charts"><article class="card chart-card"><h3>Приём · Мбит/с</h3><div id="chart-network-rx" class="chart"></div></article><article class="card chart-card"><h3>Передача · Мбит/с</h3><div id="chart-network-tx" class="chart"></div></article></div>
         <div class="section-heading"><div><span class="eyebrow">Последние {{ history_label }}</span><h2>История</h2></div></div>
         <div class="chart-grid"><article class="card chart-card"><h3>Использование RAM · МиБ</h3><div id="chart-ram" class="chart"></div></article><article class="card chart-card"><h3>Использование swap · МиБ</h3><div id="chart-swap" class="chart"></div></article><article class="card chart-card"><h3>Загрузка CPU · %</h3><div id="chart-cpu" class="chart"></div></article><article class="card chart-card"><h3>Активность swap</h3><p class="chart-subtitle">Чтение · КиБ/с</p><div id="chart-swap-in" class="chart"></div><p class="chart-subtitle">Запись · КиБ/с</p><div id="chart-swap-out" class="chart"></div></article></div>
         <div class="section-heading"><div><span class="eyebrow">По RSS</span><h2>Процессы</h2></div></div>

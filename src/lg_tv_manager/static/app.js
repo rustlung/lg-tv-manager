@@ -86,6 +86,20 @@ function renderMetrics(metrics) {
   const warning = $('clock-warning');
   warning.hidden = ex.clock_skew_seconds == null || Math.abs(ex.clock_skew_seconds) <= 60;
   warning.textContent = warning.hidden ? '' : 'Время телевизора отличается от времени сервера более чем на минуту.';
+  const net = fresh ? metrics.network : null;
+  const mbps = value => value == null ? 'Недоступно' : `${number(value * 8 / 1000000)} Мбит/с`;
+  rows('network-details', [
+    ['Интерфейс', net?.interface || 'Недоступно'],
+    ['Состояние', net?.operstate || 'Недоступно'],
+    ['Carrier', net?.carrier == null ? 'Недоступно' : net.carrier ? 'Есть' : 'Нет'],
+    ['Приём / передача', `${mbps(net?.rx_bytes_per_second)} / ${mbps(net?.tx_bytes_per_second)}`],
+    ['Адрес ТВ (настроен)', document.body.dataset.tvHost || '—'],
+    ['Шлюз IPv4', net?.gateway_ipv4 || 'Недоступно'],
+    ['MTU', net?.mtu == null ? 'Недоступно' : String(net.mtu)],
+    ['Wi-Fi: сигнал / шум / SNR', net?.interface === 'wlan0' ? `${net.wifi_signal_dbm ?? '—'} / ${net.wifi_noise_dbm ?? '—'} дБм · ${net.wifi_snr_db ?? '—'} дБ` : 'Не применяется'],
+    ['RX: пакеты / ошибки / потери', `${net?.rx_packets ?? '—'} / ${net?.rx_errors ?? '—'} / ${net?.rx_dropped ?? '—'}`],
+    ['TX: пакеты / ошибки / потери', `${net?.tx_packets ?? '—'} / ${net?.tx_errors ?? '—'} / ${net?.tx_dropped ?? '—'}`],
+  ]);
 }
 
 function button(label, type, app, disabled, className) {
@@ -153,6 +167,8 @@ function renderHistory(points) {
   renderChart($('chart-cpu'), points, point => point.extended?.cpu_percent, {label:`Загрузка CPU за последние ${historyLabel}`, ceiling:100, ...options});
   renderChart($('chart-swap-in'), points, point => point.extended?.swap_in_kib_per_second, {label:`Чтение swap за последние ${historyLabel}`, alternate:true, ...options});
   renderChart($('chart-swap-out'), points, point => point.extended?.swap_out_kib_per_second, {label:`Запись swap за последние ${historyLabel}`, alternate:true, ...options});
+  renderChart($('chart-network-rx'), points, point => point.network?.rx_bytes_per_second == null ? null : point.network.rx_bytes_per_second * 8 / 1000000, {label:`Приём за последние ${historyLabel}`, ...options});
+  renderChart($('chart-network-tx'), points, point => point.network?.tx_bytes_per_second == null ? null : point.network.tx_bytes_per_second * 8 / 1000000, {label:`Передача за последние ${historyLabel}`, alternate:true, ...options});
 }
 
 function renderEvents(events) {

@@ -133,7 +133,7 @@ def test_clock_with_midpoint_and_missing_fields():
 
 def test_extended_diagnostics_are_fixed_and_optional(tmp_path):
     async def runner(argv, timeout):
-        assert argv[-1].endswith("cat /proc/uptime; printf '\\n__LGTV_EPOCH__\\n'; date +%s")
+        assert "cat /proc/uptime; printf '\\n__LGTV_EPOCH__\\n'; date +%s" in argv[-1]
         assert "StrictHostKeyChecking=yes" in argv
         return CommandResult("__LGTV_UPTIME__\n12.5 9\n__LGTV_EPOCH__\n101", "", 0)
 

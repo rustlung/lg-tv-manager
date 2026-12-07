@@ -104,5 +104,12 @@ class SshDiagnostics:
             "cat /proc/vmstat; printf '\\n__LGTV_PAGESIZE__\\n'; "
             "getconf PAGESIZE; printf '\\n__LGTV_CPU__\\n'; "
             "cat /proc/stat; printf '\\n__LGTV_UPTIME__\\n'; "
-            "cat /proc/uptime; printf '\\n__LGTV_EPOCH__\\n'; date +%s"
+            "cat /proc/uptime; printf '\\n__LGTV_EPOCH__\\n'; date +%s; "
+            "printf '\\n__LGTV_NETWORK__\\n'; cat /proc/net/dev; "
+            "printf '\\n__LGTV_ROUTE__\\n'; cat /proc/net/route; "
+            "printf '\\n__LGTV_WIRELESS__\\n'; cat /proc/net/wireless; "
+            "for iface in wlan0 eth0; do printf '\\n__LGTV_IFACE_%s__\\n' \"$iface\"; "
+            "cat /sys/class/net/\"$iface\"/operstate "
+            "/sys/class/net/\"$iface\"/carrier "
+            "/sys/class/net/\"$iface\"/mtu 2>/dev/null; done"
         )

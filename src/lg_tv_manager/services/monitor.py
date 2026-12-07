@@ -19,9 +19,11 @@ from lg_tv_manager.metrics import (
     HistoryPoint,
     HistoryResponse,
     MetricsResponse,
+    NetworkMetrics,
     ProcessesResponse,
 )
 from lg_tv_manager.models import ConnectionState
+from lg_tv_manager.services.network import parse_network, with_rates
 from lg_tv_manager.services.parsers import (
     Counters,
     ParseError,
@@ -72,11 +74,14 @@ class HistoryBuffer:
             self._trim(now)
             return HistoryResponse(points=[point.model_copy(deep=True) for point in self.points])
 
-    def update_extended(self, timestamp: datetime, extended: ExtendedMetrics) -> None:
+    def update_extended(
+        self, timestamp: datetime, extended: ExtendedMetrics, network: NetworkMetrics | None = None
+    ) -> None:
         with self.lock:
             for point in reversed(self.points):
                 if point.timestamp == timestamp:
                     point.extended = extended
+                    point.network = network
                     return
 
 
@@ -98,6 +103,8 @@ class MonitorService:
         self._loop_task: asyncio.Task | None = None
         self._extended_task: asyncio.Task | None = None
         self._previous_counters: Counters | None = None
+        self._previous_network: tuple[float, NetworkMetrics] | None = None
+        self._previous_uptime: float | None = None
         self._closed = False
 
     async def close(self) -> None:
@@ -117,6 +124,7 @@ class MonitorService:
         try:
             while not self._closed:
                 if time.monotonic() - self._last_access >= self.settings.metrics_idle_seconds:
+                    self._previous_network = None
                     self.history.append(HistoryPoint(timestamp=datetime.now(UTC), state=None))
                     return
                 await self._refresh_if_due()
@@ -180,6 +188,8 @@ class MonitorService:
         )
         self._processes = []
         self._previous_counters = None
+        self._previous_network = None
+        self._previous_uptime = None
         self.history.append(
             HistoryPoint(timestamp=datetime.now(UTC), state=ConnectionState.OFFLINE)
         )
@@ -193,18 +203,35 @@ class MonitorService:
             started_at = time.time()
             raw = await self.diagnostics.extended()
             finished_at = time.time()
-            current = parse_counters(raw, time.monotonic())
+            measured_at = time.monotonic()
+            current = parse_counters(raw, measured_at)
             extended = counter_rates(self._previous_counters, current)
             (extended.uptime_seconds, extended.tv_time_utc, extended.clock_skew_seconds) = (
                 parse_tv_clock(raw, started_at, finished_at)
             )
+            if (
+                self._previous_uptime is not None
+                and extended.uptime_seconds is not None
+                and extended.uptime_seconds < self._previous_uptime
+            ):
+                self._previous_network = None
+            network = with_rates(
+                self._previous_network,
+                parse_network(raw),
+                measured_at,
+                self.settings.metrics_interval_seconds * 2.5,
+            )
+            self._previous_network = (measured_at, network) if network else None
+            self._previous_uptime = extended.uptime_seconds
             self._previous_counters = current
         except (CommandError, ParseError, ValueError):
             self._previous_counters = None
+            self._previous_network = None
             return
         if self._latest.collected_at == timestamp and self._latest.state == ConnectionState.ONLINE:
             self._latest.extended = extended
-            self.history.update_extended(timestamp, extended)
+            self._latest.network = network
+            self.history.update_extended(timestamp, extended, network)
 
     async def metrics(self) -> MetricsResponse:
         self._touch()
