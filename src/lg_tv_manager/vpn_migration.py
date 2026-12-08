@@ -31,14 +31,17 @@ KINOPUB = RoutingSettings(False, True)
 def _verified_source(config_dir: Path, active: dict) -> dict:
     baseline, before_log, before_kinopub = [_json(config_dir / name) for name in BACKUPS]
     if (
-        baseline.get("log") is None
-        or before_log == baseline
+        before_log == baseline
         or before_log != overlay(baseline, TWITCH)
-        or before_kinopub.get("log") == baseline["log"]
+        or "log" not in before_kinopub
+        or ("log" in baseline and before_kinopub["log"] == baseline["log"])
     ):
         raise ValueError("unverified migration lineage")
     restored_log = deepcopy(before_kinopub)
-    restored_log["log"] = deepcopy(baseline["log"])
+    if "log" in baseline:
+        restored_log["log"] = deepcopy(baseline["log"])
+    else:
+        del restored_log["log"]
     if (
         restored_log != before_log
         or active == before_kinopub
