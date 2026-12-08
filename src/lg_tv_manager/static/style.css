@@ -793,3 +793,8 @@ dialog p {
 .vpn-operation {overflow-wrap:anywhere;margin-top:16px}
 @media (max-width:379px) {.vpn-profile {grid-template-columns:minmax(0,1fr)}.vpn-profile .button {grid-column:1;grid-row:auto}}
 @media (min-width:700px) {.vpn-profile-list {grid-template-columns:repeat(2,minmax(0,1fr))}}
+.vpn-routing { margin-top: 1rem; }
+.vpn-routing-row { display:flex; align-items:center; justify-content:space-between; gap:1rem; padding:.75rem 0; border-top:1px solid var(--border, #334155); }
+.vpn-routing-row p { margin:.25rem 0 0; }
+.vpn-routing-row button { flex-shrink:0; }
+@media (max-width: 520px) { .vpn-routing-row { align-items:flex-start; flex-direction:column; } }

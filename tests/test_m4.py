@@ -16,7 +16,7 @@ def test_ui_page_and_local_assets():
         assert 'data-history-seconds="1800"' in html
         assert "192.168.0.146" in html
         assert "/static/app.js" in html
-        assert "cdn" not in html.lower()
+        assert 'src="https://' not in html.lower()
         assert client.get("/static/style.css").status_code == 200
         script = client.get("/static/app.js")
         assert script.status_code == 200

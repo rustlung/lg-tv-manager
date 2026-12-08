@@ -28,6 +28,7 @@ from lg_tv_manager.vpn_client import (
     OPERATION_ID,
     VpnOperationResponse,
     VpnProfiles,
+    VpnRoutingSettings,
     VpnService,
     VpnSocketClient,
     VpnStatus,
@@ -155,6 +156,7 @@ def create_app(
             "recovery_required": "Требуется восстановление VPN",
             "operation_not_found": "Операция не найдена",
             "invalid_operation": "Недопустимый идентификатор операции",
+            "routing_settings_invalid": "Настройки маршрутизации повреждены",
         }
         return JSONResponse(
             status_code=status, content={"error": {"code": code, "message": messages[code]}}
@@ -176,6 +178,37 @@ def create_app(
         if result.get("code"):
             return vpn_error("controller_unavailable", 503)
         return result
+
+    @app.get("/api/v1/vpn/routing", response_model=VpnRoutingSettings)
+    async def vpn_routing(request: Request):
+        try:
+            result = await request.app.state.vpn_service.call("routing")
+        except VpnUnavailable:
+            return vpn_error("controller_unavailable", 503)
+        if result.get("code"):
+            return vpn_error(
+                "routing_settings_invalid"
+                if result["code"] == "routing_settings_invalid"
+                else "controller_unavailable",
+                503,
+            )
+        return result
+
+    @app.post("/api/v1/vpn/routing", response_model=VpnSwitchResponse)
+    async def vpn_set_routing(request: Request, body: VpnRoutingSettings):
+        try:
+            result = await request.app.state.vpn_service.set_routing(body)
+        except VpnUnavailable:
+            return vpn_error("controller_unavailable", 503)
+        code = result.get("code")
+        if code == "accepted":
+            return JSONResponse(
+                status_code=202, content=VpnSwitchResponse.model_validate(result).model_dump()
+            )
+        return vpn_error(
+            code if code in {"busy", "recovery_required"} else "controller_unavailable",
+            409 if code == "busy" else 503,
+        )
 
     @app.post("/api/v1/vpn/switch", response_model=VpnSwitchResponse)
     async def vpn_switch(request: Request, body: VpnSwitchRequest):

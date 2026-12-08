@@ -75,6 +75,40 @@ def current_manifest(store: Path) -> dict | None:
     )
 
 
+def current_profiles(store: Path) -> list[dict]:
+    """Return verified source configs from one published generation."""
+    pointer = store / "current.json"
+    if not pointer.exists():
+        return []
+    data = json.loads(pointer.read_text(encoding="utf-8"))
+    generation = data["generation"]
+    if not isinstance(generation, str) or not GENERATION_ID.fullmatch(generation):
+        raise ValueError("invalid store pointer")
+    directory = store / "generations" / generation
+    if directory.is_symlink() or not directory.is_dir():
+        raise ValueError("unsafe store generation")
+    manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+    profiles = []
+    for entry in manifest["profiles"]:
+        identity = entry["id"]
+        if not isinstance(identity, str) or not re.fullmatch(r"[0-9a-f]{64}", identity):
+            raise ValueError("invalid profile ID")
+        config_path = directory / "configs" / f"{identity}.json"
+        if (
+            config_path.is_symlink()
+            or not config_path.is_file()
+            or config_path.stat().st_size > MAX_UPLOAD_BYTES
+        ):
+            raise ValueError("unsafe stored profile")
+        if os.name == "posix" and config_path.stat().st_uid != os.getuid():
+            raise ValueError("profile owner mismatch")
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+        if config_checksum(config) != entry["checksum"]:
+            raise ValueError("profile checksum mismatch")
+        profiles.append({**entry, "config": config})
+    return profiles
+
+
 def import_upload(root: Path, upload_id: str) -> dict:
     if not UPLOAD_ID.fullmatch(upload_id):
         raise ValueError("invalid upload ID")

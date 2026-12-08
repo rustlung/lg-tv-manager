@@ -127,6 +127,69 @@ def test_failed_recovery_prevents_switch(tmp_path):
     asyncio.run(scenario())
 
 
+def test_routing_operation_is_serialized_and_survives_restart(tmp_path):
+    async def scenario():
+        fake = FakeExecutor()
+        controller = Controller(fake, tmp_path)
+        await controller.start()
+        assert (
+            await controller.dispatch(
+                {"op": "set-routing", "smarttwitch_direct": 1, "kinopub_cdn_direct": False}
+            )
+        )["code"] == "invalid_request"
+        assert (
+            await controller.dispatch(
+                {
+                    "op": "set-routing",
+                    "smarttwitch_direct": True,
+                    "kinopub_cdn_direct": False,
+                    "domain": "evil",
+                }
+            )
+        )["code"] == "invalid_request"
+        accepted = await controller.dispatch(
+            {"op": "set-routing", "smarttwitch_direct": True, "kinopub_cdn_direct": False}
+        )
+        assert accepted["code"] == "accepted"
+        assert (await controller.dispatch({"op": "switch", "profile_id": "a" * 64}))[
+            "code"
+        ] == "busy"
+        assert (
+            await controller.dispatch(
+                {"op": "set-routing", "smarttwitch_direct": False, "kinopub_cdn_direct": False}
+            )
+        )["code"] == "busy"
+        fake.gate.set()
+        await controller._task
+        assert ("set-routing", "10") in fake.calls
+        assert (await controller.dispatch({"op": "last"}))["operation"]["kind"] == "routing"
+        restored = Controller(fake, tmp_path)
+        await restored.start()
+        assert (await restored.dispatch({"op": "last"}))["operation"]["kind"] == "routing"
+
+    asyncio.run(scenario())
+
+
+def test_interrupted_routing_operation_recovers_on_start(tmp_path):
+    async def scenario():
+        fake = FakeExecutor()
+        controller = Controller(fake, tmp_path)
+        await controller.start()
+        accepted = await controller.dispatch(
+            {"op": "set-routing", "smarttwitch_direct": True, "kinopub_cdn_direct": True}
+        )
+        restarted = Controller(fake, tmp_path)
+        await restarted.start()
+        last = (await restarted.dispatch({"op": "last"}))["operation"]
+        assert last["id"] == accepted["operation_id"]
+        assert last["kind"] == "routing" and last["state"] == "interrupted"
+        assert fake.calls.count(("recover", None)) == 2
+        fake.gate.set()
+        await controller._task
+
+    asyncio.run(scenario())
+
+
 def test_protocol_rejects_extra_fields_and_executor_inputs(tmp_path):
     async def scenario():
         controller = Controller(FakeExecutor(), tmp_path)

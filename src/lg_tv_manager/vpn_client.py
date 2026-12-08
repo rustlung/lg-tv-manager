@@ -5,7 +5,7 @@ import json
 import re
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 
 from lg_tv_manager.events import EventLog
 
@@ -41,6 +41,7 @@ class VpnResult(BaseModel):
 class VpnOperation(BaseModel):
     id: str
     profile_id: str | None = None
+    kind: str | None = None
     state: str
     started_at: str | None = None
     result: VpnResult | None = None
@@ -82,6 +83,12 @@ class VpnSwitchResponse(BaseModel):
     operation_id: str | None = None
 
 
+class VpnRoutingSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    smarttwitch_direct: StrictBool
+    kinopub_cdn_direct: StrictBool
+
+
 class VpnOperationResponse(BaseModel):
     operation: VpnOperation | None = None
     code: str | None = None
@@ -95,7 +102,7 @@ class VpnSocketClient:
             request_timeout,
         )
 
-    async def call(self, operation: str, **fields: str) -> dict:
+    async def call(self, operation: str, **fields: object) -> dict:
         writer = None
         try:
             reader, writer = await asyncio.wait_for(
@@ -138,7 +145,7 @@ class VpnService:
         self._unavailable_logged = False
         self._active_ids: list[str] = []
 
-    async def call(self, operation: str, **fields: str) -> dict:
+    async def call(self, operation: str, **fields: object) -> dict:
         if self.client is None:
             raise VpnUnavailable
         try:
@@ -187,6 +194,8 @@ class VpnService:
                             "busy",
                             "invalid_input",
                             "internal_error",
+                            "source_unavailable",
+                            "routing_settings_invalid",
                         }
                         else "unknown"
                     )
@@ -200,7 +209,7 @@ class VpnService:
                     }:
                         rollback_code = None
                     self.events.add(
-                        "vpn_switch",
+                        "vpn_routing" if item.get("kind") == "routing" else "vpn_switch",
                         "success" if safe_code in {"switched", "already_active"} else "error",
                         app_id=profile_id
                         if isinstance(profile_id, str) and PROFILE_ID.fullmatch(profile_id)
@@ -225,4 +234,8 @@ class VpnService:
             app_id=profile_id,
             detail=f"{safe}; previous={','.join(self._active_ids) or 'unknown'}",
         )
+        return result
+
+    async def set_routing(self, settings: VpnRoutingSettings) -> dict:
+        result = await self.call("set-routing", **settings.model_dump())
         return result

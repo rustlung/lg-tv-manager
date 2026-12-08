@@ -2,7 +2,7 @@
 set -eu
 if [ "$#" -eq 1 ]; then
     case "$1" in
-        status|profiles|recover) ;;
+        status|profiles|recover|routing) ;;
         *) exit 2 ;;
     esac
 elif [ "$#" -eq 2 ] && [ "$1" = switch ]; then
@@ -10,6 +10,8 @@ elif [ "$#" -eq 2 ] && [ "$1" = switch ]; then
         *[!0123456789abcdef]*|'') exit 2 ;;
     esac
     [ "${#2}" -eq 64 ] || exit 2
+elif [ "$#" -eq 2 ] && [ "$1" = set-routing ]; then
+    case "$2" in 00|01|10|11) ;; *) exit 2 ;; esac
 else
     exit 2
 fi

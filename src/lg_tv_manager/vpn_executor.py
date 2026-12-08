@@ -7,9 +7,9 @@ import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 
-from lg_tv_manager.vpn_profiles import config_checksum
-from lg_tv_manager.vpn_store import current_manifest
-from lg_tv_manager.vpn_switch import _json, recover, run_fixed, switch
+from lg_tv_manager.vpn_routing import RoutingSettings, load_settings, matching_profiles
+from lg_tv_manager.vpn_store import current_manifest, current_profiles
+from lg_tv_manager.vpn_switch import _json, apply_routing_settings, recover, run_fixed, switch
 
 PROFILE_ID = re.compile(r"[0-9a-f]{64}\Z")
 ROOT = Path("/home/rustlung/services/tv-vpn")
@@ -30,8 +30,9 @@ def profiles(root: Path) -> dict:
 def status(root: Path, run=run_fixed) -> dict:
     try:
         listing = profiles(root)
-        actual = config_checksum(_json(root / "config" / "config.json"))
-        matches = [p["id"] for p in listing["profiles"] if p["checksum"] == actual]
+        actual = _json(root / "config" / "config.json")
+        settings = load_settings(root / "config" / "routing-settings.json")
+        matches = matching_profiles(actual, current_profiles(root / "profile-store"), settings)
         active = "known" if len(matches) == 1 else "ambiguous" if matches else "external"
     except (OSError, ValueError, KeyError):
         listing, matches, active = {"profiles": [], "synced_at": None}, [], "unknown"
@@ -76,6 +77,13 @@ def status(root: Path, run=run_fixed) -> dict:
 
 
 def execute(action: str, identity: str | None = None, root: Path = ROOT) -> dict:
+    if action == "routing" and identity is None:
+        try:
+            return load_settings(root / "config" / "routing-settings.json").as_dict()
+        except (OSError, ValueError):
+            return {"code": "routing_settings_invalid"}
+    if action == "set-routing" and identity in {"00", "01", "10", "11"}:
+        return apply_routing_settings(root, RoutingSettings(identity[0] == "1", identity[1] == "1"))
     if action == "profiles" and identity is None:
         return profiles(root)
     if action == "status" and identity is None:
@@ -89,7 +97,9 @@ def execute(action: str, identity: str | None = None, root: Path = ROOT) -> dict
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["profiles", "status", "recover", "switch"])
+    parser.add_argument(
+        "action", choices=["profiles", "status", "recover", "switch", "routing", "set-routing"]
+    )
     parser.add_argument("identity", nargs="?")
     args = parser.parse_args()
     try:

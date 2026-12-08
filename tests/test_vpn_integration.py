@@ -38,6 +38,14 @@ class FakeController:
                 ],
                 "synced_at": "2026-01-01T00:00:00+00:00",
             }
+        if operation == "routing":
+            return {"smarttwitch_direct": True, "kinopub_cdn_direct": False}
+        if operation == "set-routing":
+            if self.busy:
+                return {"code": "busy"}
+            self.busy = True
+            self.operation = {"id": OPERATION, "kind": "routing", "state": "running"}
+            return {"code": "accepted", "operation_id": OPERATION}
         if operation == "switch":
             if self.busy:
                 return {"code": "busy", "operation_id": OPERATION}
@@ -71,6 +79,34 @@ class FakeController:
             "recovery_required": False,
             "recovering": False,
         }
+
+
+def test_routing_api_strict_security_and_unavailable():
+    fake = FakeController()
+    settings = Settings(_env_file=None)
+    app = create_app(settings, vpn_service=VpnService(fake, EventLog(20)))
+    with TestClient(app, base_url="http://127.0.0.1:18096") as client:
+        path = "/api/v1/vpn/routing"
+        assert client.get(path).json() == {"smarttwitch_direct": True, "kinopub_cdn_direct": False}
+        headers = {"Origin": "http://127.0.0.1:18096", "X-LG-TV-Action": "1"}
+        assert (
+            client.post(
+                path, json={"smarttwitch_direct": False, "kinopub_cdn_direct": True}
+            ).status_code
+            == 403
+        )
+        for body in (
+            {"smarttwitch_direct": 1, "kinopub_cdn_direct": False},
+            {"smarttwitch_direct": True, "kinopub_cdn_direct": "false"},
+            {"smarttwitch_direct": True, "kinopub_cdn_direct": False, "domain": "evil"},
+        ):
+            assert client.post(path, json=body, headers=headers).status_code == 422
+        body = {"smarttwitch_direct": False, "kinopub_cdn_direct": True}
+        assert client.post(path, json=body, headers=headers).status_code == 202
+        assert client.post(path, json=body, headers=headers).status_code == 409
+        fake.unavailable = True
+        assert client.get(path).status_code == 503
+        assert client.get("/healthz").status_code == 200
 
 
 def test_vpn_api_switch_busy_rollback_reconnect_and_security():

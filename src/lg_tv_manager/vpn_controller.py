@@ -28,7 +28,7 @@ class Executor:
                 *argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
             )
             output, _ = await asyncio.wait_for(
-                process.communicate(), 600 if action in {"switch", "recover"} else 40
+                process.communicate(), 600 if action in {"switch", "recover", "set-routing"} else 40
             )
             if len(output) > 65536:
                 raise ValueError("oversized response")
@@ -118,19 +118,19 @@ class Controller:
                 "recovering": self._maintenance,
             }
 
-    async def _switch(self, identity: str) -> None:
+    async def _operate(self, action: str, identity: str) -> None:
         try:
-            result = await self.executor.call("switch", identity)
+            result = await self.executor.call(action, identity)
             self.last = {**self.current, "state": "finished", "result": result}
             self._cached = None
-            logger.info("vpn switch result=%s", result.get("code"))
+            logger.info("vpn operation result=%s", result.get("code"))
         except Exception:
             self.last = {
                 **self.current,
                 "state": "finished",
                 "result": {"code": "executor_unavailable"},
             }
-            logger.warning("vpn switch executor unavailable")
+            logger.warning("vpn operation executor unavailable")
         finally:
             self.current = None
             self._save()
@@ -146,6 +146,8 @@ class Controller:
             "last": {"op"},
             "switch": {"op", "profile_id"},
             "operation": {"op", "operation_id"},
+            "routing": {"op"},
+            "set-routing": {"op", "smarttwitch_direct", "kinopub_cdn_direct"},
         }
         if op not in allowed or set(request) != allowed[op]:
             return {"code": "invalid_request"}
@@ -163,6 +165,8 @@ class Controller:
                     self._profile_cache = await self.executor.call("profiles")
                     self._profile_cached_at = now
                 return self._profile_cache
+        if op == "routing":
+            return await self.executor.call("routing")
         if op == "last":
             return {"operation": self.last}
         if op == "operation":
@@ -171,21 +175,32 @@ class Controller:
                 return {"code": "invalid_request"}
             item = next((x for x in (self.current, self.last) if x and x["id"] == identity), None)
             return {"operation": item} if item else {"code": "operation_not_found"}
-        identity = request["profile_id"]
-        if not isinstance(identity, str) or not PROFILE_ID.fullmatch(identity):
-            return {"code": "invalid_request"}
+        if op == "switch":
+            identity = request["profile_id"]
+            if not isinstance(identity, str) or not PROFILE_ID.fullmatch(identity):
+                return {"code": "invalid_request"}
+            action = "switch"
+        else:
+            if (
+                type(request["smarttwitch_direct"]) is not bool
+                or type(request["kinopub_cdn_direct"]) is not bool
+            ):
+                return {"code": "invalid_request"}
+            identity = f"{int(request['smarttwitch_direct'])}{int(request['kinopub_cdn_direct'])}"
+            action = "set-routing"
         if self.recovery_problem:
             return {"code": "recovery_required"}
         if self.current or self._maintenance:
             return {"code": "busy", "operation_id": self.current["id"] if self.current else None}
         self.current = {
             "id": uuid.uuid4().hex,
-            "profile_id": identity,
+            "kind": "routing" if action == "set-routing" else "switch",
+            **({"profile_id": identity} if action == "switch" else {}),
             "state": "running",
             "started_at": datetime.now(UTC).isoformat(),
         }
         self._save()
-        self._task = asyncio.create_task(self._switch(identity))
+        self._task = asyncio.create_task(self._operate(action, identity))
         return {"code": "accepted", "operation_id": self.current["id"]}
 
     async def serve_client(
