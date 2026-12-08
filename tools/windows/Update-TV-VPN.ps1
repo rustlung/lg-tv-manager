@@ -2,6 +2,7 @@ param([switch]$SyncAll)
 $ErrorActionPreference = 'Stop'
 $Server = 'rustlung@192.168.0.129'
 $RemoteDir = '~/services/tv-vpn'
+$SourceSubscriptionId = '7dd1bdb4162845ce9874c37fd88b9427'
 $Preferences = Join-Path $env:APPDATA 'v2RayTun.net\v2RayTun\shared_preferences.json'
 
 function Convert-ToTvXrayConfig($raw) {
@@ -30,23 +31,38 @@ function Convert-ToTvXrayConfig($raw) {
 }
 
 if (-not (Test-Path -LiteralPath $Preferences)) { throw 'v2RayTun configuration file not found.' }
-$data = Get-Content -LiteralPath $Preferences -Raw -Encoding UTF8 | ConvertFrom-Json
+try {
+    $data = Get-Content -LiteralPath $Preferences -Raw -Encoding UTF8 | ConvertFrom-Json
+}
+catch { throw 'Cannot read v2RayTun configuration file.' }
+if ($null -eq $data -or $null -eq $data.PSObject.Properties["flutter.sub_$SourceSubscriptionId"]) {
+    throw 'Source VPN subscription not found.'
+}
 $profiles = @(
     foreach ($property in $data.PSObject.Properties) {
         if ($property.Name -like 'flutter.config_*') {
             try {
                 $item = $property.Value | ConvertFrom-Json
-                if ($item.xrayFullConfig -and -not $item.isEncoded) {
-                    if (-not $item.remarks) { continue }
-                    [pscustomobject]@{ SourceKey = $property.Name; Name = $item.remarks
-                        Config = (Convert-ToTvXrayConfig $item.xrayFullConfig) }
-                }
             }
-            catch { continue }
+            catch { throw 'Cannot determine VPN profile subscription.' }
+            if ($null -eq $item) {
+                throw 'Cannot determine VPN profile subscription.'
+            }
+            if ($item.subscriptionId -cne $SourceSubscriptionId) { continue }
+            if ($item.xrayFullConfig -isnot [string] -or
+                [string]::IsNullOrWhiteSpace($item.xrayFullConfig) -or
+                $item.isEncoded -ne $false -or
+                $item.remarks -isnot [string] -or
+                [string]::IsNullOrWhiteSpace($item.remarks)) {
+                throw 'Source VPN profile is incomplete.'
+            }
+            try { $config = Convert-ToTvXrayConfig $item.xrayFullConfig }
+            catch { throw 'Cannot convert source VPN profile.' }
+            [pscustomobject]@{ SourceKey = $property.Name; Name = $item.remarks; Config = $config }
         }
     }
 )
-if ($profiles.Count -eq 0) { throw 'No compatible Xray profiles found.' }
+if ($profiles.Count -eq 0) { throw 'Source VPN subscription has no profiles.' }
 
 $temp = Join-Path $env:TEMP ('tv-vpn-' + [guid]::NewGuid().ToString('N') + '.json')
 try {

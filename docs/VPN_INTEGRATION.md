@@ -26,7 +26,7 @@ Copy-Item "C:\path\to\lg-tv-manager\tools\windows\Update-TV-VPN.ps1" "$HOME\Scri
 & "$HOME\Scripts\TV-VPN\Update-TV-VPN.m6-staged.ps1" -SyncAll
 ```
 
-`-SyncAll` передаёт все совместимые профили в отдельном временном файле, импортирует их атомарно под `.update.lock` и не вызывает Xray. Проверить количество и дату без вывода конфигураций:
+`-SyncAll` передаёт только полные профили оригинальной подписки NashVPN с `SubscriptionId` из `tools/windows/Update-TV-VPN.ps1` в отдельном временном файле, импортирует их атомарно под `.update.lock` и не вызывает Xray. Порядок обновления подписки на ПК описан в [VPN_PROFILE_SYNC.md](VPN_PROFILE_SYNC.md). Проверить количество и дату без вывода конфигураций:
 
 ```bash
 cd ~/services/tv-vpn
