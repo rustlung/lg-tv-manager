@@ -244,19 +244,26 @@ async def host_checks(tv_host: str, runner=run_command, probe_proxy=proxy_open) 
 
 
 class ActiveDiagnostics:
-    def __init__(self, ssh, vpn_service, tv_host: str):
+    def __init__(self, ssh, vpn_service, tv_host: str, gate=None):
         self.ssh, self.vpn_service, self.tv_host = ssh, vpn_service, tv_host
         self.current: dict | None = None
         self.latest: dict | None = None
         self._task: asyncio.Task | None = None
         self._lock = asyncio.Lock()
         self._cached_at = 0.0
+        self.gate = gate
 
     async def start(self) -> tuple[dict, int]:
         async with self._lock:
             if self.current and self.current["state"] == "running":
                 return self.current.copy(), 202
+            if self.gate and not self.gate.acquire("diagnostics"):
+                return {
+                    "error": {"code": "busy", "message": "Активная сетевая операция выполняется"}
+                }, 409
             if self.latest and time.monotonic() - self._cached_at < 30:
+                if self.gate:
+                    self.gate.release("diagnostics")
                 return self.latest.copy(), 200
             self.current = {
                 "id": uuid.uuid4().hex,
@@ -342,6 +349,13 @@ class ActiveDiagnostics:
             return None
 
     async def _run(self, operation: dict) -> None:
+        try:
+            await self._run_inner(operation)
+        finally:
+            if self.gate:
+                self.gate.release("diagnostics")
+
+    async def _run_inner(self, operation: dict) -> None:
         before = await self._route_state()
         host_task = asyncio.create_task(self._host_checks())
         tv_task = asyncio.create_task(self._tv_checks(operation["results"]))

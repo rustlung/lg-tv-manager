@@ -104,7 +104,13 @@ class VpnSocketClient:
 
     async def call(self, operation: str, **fields: object) -> dict:
         writer = None
-        timeout = 44 if operation == "diagnose" else self.request_timeout
+        timeout = (
+            70
+            if operation == "speed-test"
+            else 44
+            if operation == "diagnose"
+            else self.request_timeout
+        )
         try:
             reader, writer = await asyncio.wait_for(
                 asyncio.open_unix_connection(str(self.path), limit=MAX_RESPONSE),

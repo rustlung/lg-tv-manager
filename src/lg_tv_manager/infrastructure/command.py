@@ -64,3 +64,45 @@ async def run_command(argv: list[str], timeout: float) -> CommandResult:
     return CommandResult(
         out.decode(errors="replace"), err.decode(errors="replace"), process.returncode
     )
+
+
+async def run_bounded_command(
+    argv: list[str], timeout: float, stdout_limit: int = 1024, stderr_limit: int = 8192
+) -> CommandResult:
+    """Capture only bounded diagnostic output and terminate on excess or timeout."""
+    try:
+        process = await asyncio.create_subprocess_exec(
+            *argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+        )
+    except FileNotFoundError as exc:
+        raise ExecutableMissing("required executable is unavailable") from exc
+
+    async def read_bounded(stream, limit):
+        result = bytearray()
+        while chunk := await stream.read(min(2048, limit + 1 - len(result))):
+            result.extend(chunk)
+            if len(result) > limit:
+                process.kill()
+                raise CommandFailed("diagnostic output too large")
+        return bytes(result)
+
+    tasks = [
+        asyncio.create_task(read_bounded(process.stdout, stdout_limit)),
+        asyncio.create_task(read_bounded(process.stderr, stderr_limit)),
+        asyncio.create_task(process.wait()),
+    ]
+    try:
+        out, err, _ = await asyncio.wait_for(asyncio.gather(*tasks), timeout)
+        return CommandResult(out.decode("latin1"), err.decode("latin1"), process.returncode)
+    except TimeoutError as exc:
+        raise CommandTimeout("external command timed out") from exc
+    finally:
+        if process.returncode is None:
+            try:
+                process.kill()
+            except ProcessLookupError:
+                pass
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await process.wait()

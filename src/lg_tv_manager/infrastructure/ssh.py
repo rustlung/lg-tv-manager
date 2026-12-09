@@ -6,6 +6,7 @@ from lg_tv_manager.infrastructure.command import (
     CommandFailed,
     CommandResult,
     ConnectionFailure,
+    run_bounded_command,
     run_command,
 )
 
@@ -109,6 +110,59 @@ class SshDiagnostics:
                 "--connect-timeout 3 --max-time 6 --noproxy '*' https://" + host + "/"
             )
         return await self._run_result(command)
+
+    async def speed_download(self, mode: str) -> CommandResult:
+        from lg_tv_manager.speed_test import SIZES, URLS, WRITE_OUT
+
+        if mode not in SIZES:
+            raise ValueError("unsupported speed test mode")
+        # head caps the streamed body even when curl 7.50.1 receives no Content-Length.
+        # tail retains only the tiny write-out trailer. curl's own max-time bounds
+        # remote execution if the SSH transport disconnects.
+        size = SIZES[mode]
+        seconds = 30 if mode == "quick" else 60
+        command = (
+            "curl -q -sS -4 --connect-timeout 10 --max-time "
+            + str(seconds)
+            + " --max-filesize "
+            + str(size)
+            + " --max-redirs 0 --proxy '' --noproxy '*'"
+            + " -D /dev/stderr -o - -w '"
+            + WRITE_OUT
+            + "' '"
+            + URLS[mode]
+            + "'"
+            + " | head -c "
+            + str(size + 512)
+            + " | tail -c 512"
+        )
+        argv = [
+            "ssh",
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            "StrictHostKeyChecking=yes",
+            "-o",
+            "IdentitiesOnly=yes",
+            "-o",
+            f"UserKnownHostsFile={self.known_hosts_path}",
+            "-o",
+            f"ConnectTimeout={max(1, int(self.connect_timeout))}",
+        ]
+        if self.legacy_rsa:
+            argv += ["-o", "HostKeyAlgorithms=+ssh-rsa", "-o", "PubkeyAcceptedAlgorithms=+ssh-rsa"]
+        argv += [
+            "-i",
+            str(self.key_path),
+            "-p",
+            str(self.port),
+            f"{self.user}@{self.host}",
+            command,
+        ]
+        result = await run_bounded_command(argv, seconds + self.connect_timeout + 7, 512, 8192)
+        if result.returncode == 255:
+            raise ConnectionFailure("SSH connection unavailable")
+        return result
 
     async def memory(self) -> str:
         return await self._run("free -m")

@@ -12,6 +12,7 @@ from pathlib import Path
 
 from lg_tv_manager.active_diagnostics import host_checks
 from lg_tv_manager.config import Settings
+from lg_tv_manager.speed_test import SIZES, host_download
 
 PROFILE_ID = re.compile(r"[0-9a-f]{64}\Z")
 MAX_REQUEST = 4096
@@ -152,11 +153,21 @@ class Controller:
             "routing": {"op"},
             "set-routing": {"op", "smarttwitch_direct", "kinopub_cdn_direct"},
             "diagnose": {"op"},
+            "speed-test": {"op", "mode", "source"},
         }
         if op not in allowed or set(request) != allowed[op]:
             return {"code": "invalid_request"}
         if op == "diagnose":
             return {"results": await host_checks(Settings().tv_host)}
+        if op == "speed-test":
+            if not isinstance(request["mode"], str) or not isinstance(request["source"], str):
+                return {"code": "invalid_request"}
+            if request["mode"] not in SIZES or request["source"] not in {
+                "server_direct",
+                "server_vpn",
+            }:
+                return {"code": "invalid_request"}
+            return {"result": await host_download(request["mode"], request["source"])}
         if op in {"status", "active"}:
             data = await self._status()
             return (
@@ -220,7 +231,11 @@ class Controller:
                 else:
                     request = json.loads(raw)
                     timeout = (
-                        620 if isinstance(request, dict) and request.get("op") == "recover" else 45
+                        620
+                        if isinstance(request, dict) and request.get("op") == "recover"
+                        else 70
+                        if isinstance(request, dict) and request.get("op") == "speed-test"
+                        else 45
                     )
                     response = await asyncio.wait_for(self.dispatch(request), timeout)
             except (TimeoutError, ValueError):

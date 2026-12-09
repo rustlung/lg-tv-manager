@@ -2,11 +2,13 @@ import logging
 from contextlib import asynccontextmanager
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from pydantic import BaseModel, ConfigDict
 
 from lg_tv_manager.active_diagnostics import ActiveDiagnostics
 from lg_tv_manager.config import Settings
@@ -14,6 +16,7 @@ from lg_tv_manager.events import EventLog, EventsResponse
 from lg_tv_manager.infrastructure.ssh import SshDiagnostics
 from lg_tv_manager.infrastructure.webos import WebOsCli
 from lg_tv_manager.metrics import HistoryResponse, MetricsResponse, ProcessesResponse
+from lg_tv_manager.operation_gate import OperationGate
 from lg_tv_manager.security import check_request
 from lg_tv_manager.services.apps import (
     AppOperationError,
@@ -25,6 +28,7 @@ from lg_tv_manager.services.apps import (
 )
 from lg_tv_manager.services.monitor import MonitorService
 from lg_tv_manager.services.tv import TvService
+from lg_tv_manager.speed_test import SpeedTest
 from lg_tv_manager.vpn_client import (
     OPERATION_ID,
     VpnOperationResponse,
@@ -48,6 +52,7 @@ def create_app(
     app_service: AppService | None = None,
     vpn_service: VpnService | None = None,
     active_service: ActiveDiagnostics | None = None,
+    speed_service: SpeedTest | None = None,
 ) -> FastAPI:
     settings = settings or Settings()
     events = EventLog(settings.event_log_max_records)
@@ -82,6 +87,7 @@ def create_app(
         finally:
             await monitor_service.close()
             await app.state.active_service.close()
+            await app.state.speed_service.close()
 
     app = FastAPI(title="LG TV Manager", lifespan=lifespan)
 
@@ -102,9 +108,11 @@ def create_app(
         else None,
         events,
     )
+    gate = OperationGate()
     app.state.active_service = active_service or ActiveDiagnostics(
-        diagnostics, app.state.vpn_service, settings.tv_host
+        diagnostics, app.state.vpn_service, settings.tv_host, gate
     )
+    app.state.speed_service = speed_service or SpeedTest(diagnostics, app.state.vpn_service, gate)
     cli = WebOsCli(settings.webos_device_name, settings.command_timeout_seconds)
     app.state.tv_service = tv_service or TvService(cli)
     app.state.app_service = app_service or AppService(
@@ -167,6 +175,37 @@ def create_app(
             )
         result, status_code = await request.app.state.active_service.start()
         return JSONResponse(status_code=status_code, content=result)
+
+    class SpeedRequest(BaseModel):
+        model_config = ConfigDict(extra="forbid", strict=True)
+        mode: Literal["quick", "extended"]
+
+    @app.post("/api/v1/tv/speed-test")
+    async def start_speed_test(request: Request, body: SpeedRequest):
+        result, status_code = await request.app.state.speed_service.start(body.mode)
+        return JSONResponse(status_code=status_code, content=result)
+
+    @app.get("/api/v1/tv/speed-test/{operation_id}")
+    async def speed_test_operation(request: Request, operation_id: str):
+        if not OPERATION_ID.fullmatch(operation_id):
+            return JSONResponse(
+                status_code=422,
+                content={
+                    "error": {
+                        "code": "invalid_operation",
+                        "message": "Недопустимый идентификатор операции",
+                    }
+                },
+            )
+        result = request.app.state.speed_service.status(operation_id)
+        if result is None:
+            return JSONResponse(
+                status_code=404,
+                content={
+                    "error": {"code": "operation_not_found", "message": "Операция не найдена"}
+                },
+            )
+        return result
 
     @app.get("/api/v1/tv/diagnostics/{operation_id}")
     async def diagnostic_operation(request: Request, operation_id: str):
