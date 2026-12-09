@@ -16,6 +16,7 @@ MARKER = re.compile(rb"\nLGTV_SPEED:(\d{3}),(\d+(?:\.\d+)?),([\d.]+),([\d.]+)\s*
 STATUS = re.compile(rb"^HTTP/\S+\s+(\d{3})\b", re.M | re.I)
 COLO = re.compile(rb"^cf-ray:\s*[0-9a-f]+-([a-z]{3})\s*$", re.M | re.I)
 CURL_ERROR = re.compile(rb"^curl: \((\d+)\)", re.M)
+TV_EXIT = re.compile(rb"^LGTV_EXIT:(\d{1,3})\s*$", re.M)
 CONTENT_LENGTH = re.compile(rb"^content-length:\s*(\d+)\s*$", re.M | re.I)
 MISSING_COMMAND = re.compile(
     rb"(?:^|\n)(?:[^\n]*: )?(?:curl|head|tail): (?:not found|command not found)", re.I
@@ -31,6 +32,24 @@ ERRORS = {
     63: "size_exceeded",
 }
 WRITE_OUT = "\\nLGTV_SPEED:%{http_code},%{size_download},%{time_starttransfer},%{time_total}"
+
+
+def tv_stream_pipeline(producer: str, size: int) -> str:
+    """Use only POSIX shell descriptors: headers and exit status on fd 2, body on fd 1.
+
+    The producer is a fixed command assembled by the SSH adapter, never HTTP input.
+    """
+    return (
+        "{ " + producer + "; lg_rc=$?; printf '\\nLGTV_EXIT:%s\\n' \"$lg_rc\" >&2; }"
+        " | { lg_cr=$(printf '\\r'); lg_header_bytes=0;"
+        " while IFS= read -r lg_line; do"
+        " lg_header_bytes=$((lg_header_bytes + ${#lg_line} + 1));"
+        ' if [ "$lg_header_bytes" -gt 7600 ]; then'
+        " printf 'LGTV_HEADER_LIMIT\\n' >&2; exit 0; fi;"
+        " printf '%s\\n' \"$lg_line\" >&2;"
+        ' [ "$lg_line" = "$lg_cr" ] && break;'
+        " done; head -c " + str(size + 512) + " | tail -c 512; }"
+    )
 
 
 def curl_args(mode: str, source: str) -> list[str]:
@@ -85,7 +104,7 @@ def parse_result(
     source: str, size: int, tail: bytes, headers: bytes, returncode: int, exceeded: bool = False
 ) -> dict:
     if source == "tv" and returncode == 0:
-        # The POSIX shell pipeline reports tail's exit status, not curl's.
+        # Legacy test fixtures may supply curl stderr without a shell exit marker.
         curl_error = CURL_ERROR.search(headers)
         if curl_error:
             returncode = int(curl_error[1])
@@ -267,13 +286,20 @@ class SpeedTest:
             try:
                 response = await self.ssh.speed_download(mode)
                 tail = response.stdout.encode("latin1")
+                headers = response.stderr.encode("latin1")
+                exit_marker = TV_EXIT.search(headers)
+                curl_code = int(exit_marker[1]) if exit_marker else -1
+                if b"LGTV_HEADER_LIMIT\n" in headers:
+                    return empty_result(source, size, "invalid_response")
                 return parse_result(
                     source,
                     size,
                     tail,
-                    response.stderr.encode("latin1"),
-                    response.returncode,
-                    not bool(MARKER.search(tail)) and response.returncode == 0,
+                    headers,
+                    curl_code,
+                    not bool(MARKER.search(tail))
+                    and curl_code in {0, 23}
+                    and bool(STATUS.search(headers)),
                 )
             except CommandError as exc:
                 return empty_result(source, size, command_error(exc))

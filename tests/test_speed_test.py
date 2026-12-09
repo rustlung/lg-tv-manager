@@ -1,5 +1,9 @@
 import asyncio
+import os
+import shutil
+import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -16,7 +20,14 @@ from lg_tv_manager.infrastructure.command import (
 from lg_tv_manager.infrastructure.ssh import SshDiagnostics
 from lg_tv_manager.main import create_app
 from lg_tv_manager.operation_gate import OperationGate
-from lg_tv_manager.speed_test import SIZES, SpeedTest, curl_args, parse_result
+from lg_tv_manager.speed_test import (
+    SIZES,
+    TV_EXIT,
+    SpeedTest,
+    curl_args,
+    parse_result,
+    tv_stream_pipeline,
+)
 from lg_tv_manager.vpn_controller import Controller
 
 
@@ -119,7 +130,7 @@ def test_operations_sequence_partial_dedup_conflict_route_and_gate():
 
     class Ssh:
         async def speed_download(self, mode):
-            return CommandResult(trailer().decode(), "HTTP/2 200\r\n", 0)
+            return CommandResult(trailer().decode(), "HTTP/2 200\r\nLGTV_EXIT:0\n", 0)
 
     async def scenario():
         vpn = Vpn()
@@ -191,10 +202,79 @@ def test_controller_protocol_and_fixed_ssh_command(tmp_path, monkeypatch):
         argv, _, stdout_limit, stderr_limit = calls[0]
         assert "StrictHostKeyChecking=yes" in argv
         assert "head -c 10000512 | tail -c 512" in argv[-1]
+        assert "/dev/stderr" not in argv[-1]
+        assert "-D - -o -" in argv[-1]
+        assert "LGTV_EXIT:%s" in argv[-1] and " >&2" in argv[-1]
         assert "--proxy '' --noproxy '*'" in argv[-1]
         assert stdout_limit == 512 and stderr_limit == 8192
         with pytest.raises(ValueError):
             await ssh.speed_download("bad")
+
+    asyncio.run(scenario())
+
+
+def test_tv_shell_pipeline_with_synthetic_streams():
+    shell = (
+        Path("C:/Program Files/Git/usr/bin/dash.exe")
+        if os.name == "nt"
+        else Path(shutil.which("sh") or "")
+    )
+    if not shell.is_file():
+        pytest.skip("POSIX shell unavailable")
+
+    def run(producer):
+        command = tv_stream_pipeline(producer, 10)
+        assert "/dev/stderr" not in command
+        result = subprocess.run(
+            [str(shell), "-c", command],
+            capture_output=True,
+            timeout=5,
+            check=False,
+            env={**os.environ, "PATH": str(shell.parent) + os.pathsep + os.environ.get("PATH", "")},
+        )
+        match = TV_EXIT.search(result.stderr)
+        assert match is not None, result.stderr
+        assert result.returncode == 0  # tail's status does not represent the producer's status
+        return result.stdout, result.stderr, int(match[1])
+
+    headers = "printf 'HTTP/1.1 200\\r\\ncf-ray: abc-AMS\\r\\n\\r\\n'; "
+    exact = headers + "printf '1234567890\\nLGTV_SPEED:200,10,0.1,1.0'"
+    tail, diagnostics, code = run(exact)
+    assert b"1234567890" in tail, diagnostics
+    assert b"cf-ray: abc-AMS" in diagnostics
+    assert b"cf-ray" not in tail
+    assert parse_result("tv", 10, tail, diagnostics, code)["status"] == "success"
+
+    partial = headers + "printf '12345\\nLGTV_SPEED:200,5,0.1,1.0'"
+    tail, diagnostics, code = run(partial)
+    assert parse_result("tv", 10, tail, diagnostics, code)["error"] == "incomplete_download"
+
+    overflow = headers + "printf '%0600d' 0; printf '\\nLGTV_SPEED:200,600,0.1,1.0'"
+    tail, diagnostics, code = run(overflow)
+    assert len(tail) == 512 and b"LGTV_SPEED" not in tail
+    assert (
+        parse_result("tv", 10, tail, diagnostics, code, exceeded=True)["error"] == "size_exceeded"
+    )
+
+    failure = headers + "printf '12345\\nLGTV_SPEED:200,5,0.1,1.0'; (exit 35)"
+    tail, diagnostics, code = run(failure)
+    assert code == 35
+    assert parse_result("tv", 10, tail, diagnostics, code)["error"] == "tls_error"
+
+    # A producer writing indefinitely must terminate when head reaches the cap.
+    tail, diagnostics, code = run(headers + "yes 1")
+    assert len(tail) == 512 and code != 0
+
+
+def test_tv_requires_curl_exit_marker():
+    class Ssh:
+        async def speed_download(self, mode):
+            return CommandResult(trailer().decode(), "HTTP/1.1 200\r\n\r\n", 0)
+
+    async def scenario():
+        service = SpeedTest(Ssh(), None, OperationGate())
+        item = await service._measure("tv", "quick")
+        assert item["status"] == "failed" and item["error"] == "execution_error"
 
     asyncio.run(scenario())
 

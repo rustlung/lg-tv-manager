@@ -112,7 +112,7 @@ class SshDiagnostics:
         return await self._run_result(command)
 
     async def speed_download(self, mode: str) -> CommandResult:
-        from lg_tv_manager.speed_test import SIZES, URLS, WRITE_OUT
+        from lg_tv_manager.speed_test import SIZES, URLS, WRITE_OUT, tv_stream_pipeline
 
         if mode not in SIZES:
             raise ValueError("unsupported speed test mode")
@@ -121,21 +121,19 @@ class SshDiagnostics:
         # remote execution if the SSH transport disconnects.
         size = SIZES[mode]
         seconds = 30 if mode == "quick" else 60
-        command = (
+        curl_command = (
             "curl -q -sS -4 --connect-timeout 10 --max-time "
             + str(seconds)
             + " --max-filesize "
             + str(size)
             + " --max-redirs 0 --proxy '' --noproxy '*'"
-            + " -D /dev/stderr -o - -w '"
+            + " -D - -o - -w '"
             + WRITE_OUT
             + "' '"
             + URLS[mode]
             + "'"
-            + " | head -c "
-            + str(size + 512)
-            + " | tail -c 512"
         )
+        command = tv_stream_pipeline(curl_command, size)
         argv = [
             "ssh",
             "-o",
