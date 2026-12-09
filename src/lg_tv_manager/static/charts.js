@@ -71,3 +71,46 @@ export function renderChart(element, points, valueAt, {label, now, retentionMs, 
   }
   element.append(chart);
 }
+
+export function renderTrafficChart(element, points, {now, retentionMs, gapMs}) {
+  const series = [
+    {key:'rx_bytes_per_second', name:'RX', className:'series'},
+    {key:'tx_bytes_per_second', name:'TX', className:'series series-alt'},
+  ].map(item => ({...item, segments:lineSegments(points, point => {
+    const value = point.network?.[item.key];
+    return value == null ? null : value * 8 / 1000000;
+  }, now, retentionMs, gapMs)}));
+  element.replaceChildren();
+  if (series.every(item => !item.segments.length)) {
+    const empty = document.createElement('p'); empty.className = 'chart-empty';
+    empty.textContent = 'За последние 30 минут данных нет'; element.append(empty); return;
+  }
+  const compact = element.clientWidth > 0 && element.clientWidth < 500;
+  const width = compact ? 360 : 720, height = compact ? 220 : 260;
+  const left = compact ? 46 : 60, right = 12, top = 16, bottom = 34;
+  const plotWidth = width - left - right, plotHeight = height - top - bottom;
+  const maximum = Math.max(0.1, ...series.flatMap(item => item.segments.flatMap(segment => segment.map(point => point.value))));
+  const tick = value => new Intl.NumberFormat('ru-RU', {maximumFractionDigits:maximum < 1 ? 2 : maximum < 10 ? 1 : 0}).format(value);
+  const x = time => left + ((time - (now - retentionMs)) / retentionMs) * plotWidth;
+  const y = value => top + (1 - value / maximum) * plotHeight;
+  const chart = svgNode('svg', {viewBox:`0 0 ${width} ${height}`, role:'img', 'aria-label':'Сетевой трафик RX и TX за последние 30 минут, Мбит/с', preserveAspectRatio:'xMidYMid meet'});
+  const title = svgNode('title'); title.textContent = 'RX и TX, Мбит/с, последние 30 минут'; chart.append(title);
+  for (const fraction of [0, .5, 1]) {
+    const ordinate = y(maximum * fraction);
+    chart.append(svgNode('line', {x1:left, y1:ordinate, x2:width-right, y2:ordinate, class:'grid-line'}));
+    const label = svgNode('text', {x:left-7, y:ordinate+4, 'text-anchor':'end', class:'axis-label'});
+    label.textContent = tick(maximum * fraction); chart.append(label);
+  }
+  for (const [position, date] of [[left, now-retentionMs], [width-right, now]]) {
+    const label = svgNode('text', {x:position, y:height-4, 'text-anchor':position === left ? 'start' : 'end', class:'axis-label'});
+    label.textContent = new Date(date).toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit'}); chart.append(label);
+  }
+  for (const item of series) for (const segment of item.segments) {
+    if (segment.length === 1) {
+      chart.append(svgNode('circle', {cx:x(segment[0].time), cy:y(segment[0].value), r:3.5, class:item.name === 'RX' ? 'point-rx' : 'point-tx'}));
+    } else {
+      chart.append(svgNode('polyline', {points:segment.map(point => `${x(point.time).toFixed(2)},${y(point.value).toFixed(2)}`).join(' '), class:item.className}));
+    }
+  }
+  element.append(chart);
+}

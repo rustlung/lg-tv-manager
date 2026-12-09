@@ -1,4 +1,4 @@
-import {renderChart} from './charts.js';
+import {renderChart, renderTrafficChart} from './charts.js';
 
 const $ = id => document.getElementById(id);
 const refreshMs = Math.max(1000, Number(document.body.dataset.refreshMs) || 5000);
@@ -26,9 +26,10 @@ function setText(id, value) { $(id).textContent = value; }
 function setMeter(id, value) { $(id).style.width = `${Math.max(0, Math.min(100, Number(value) || 0))}%`; }
 function rows(id, values) {
   const list = $(id); list.replaceChildren();
-  for (const [label, value] of values) {
+  for (const [label, value, className] of values) {
     const dt = document.createElement('dt'); dt.textContent = label;
     const dd = document.createElement('dd'); dd.textContent = value;
+    if (className) dd.className = className;
     list.append(dt, dd);
   }
 }
@@ -86,20 +87,6 @@ function renderMetrics(metrics) {
   const warning = $('clock-warning');
   warning.hidden = ex.clock_skew_seconds == null || Math.abs(ex.clock_skew_seconds) <= 60;
   warning.textContent = warning.hidden ? '' : 'Время телевизора отличается от времени сервера более чем на минуту.';
-  const net = fresh ? metrics.network : null;
-  const mbps = value => value == null ? 'Недоступно' : `${number(value * 8 / 1000000)} Мбит/с`;
-  rows('network-details', [
-    ['Интерфейс', net?.interface || 'Недоступно'],
-    ['Состояние', net?.operstate || 'Недоступно'],
-    ['Carrier', net?.carrier == null ? 'Недоступно' : net.carrier ? 'Есть' : 'Нет'],
-    ['Приём / передача', `${mbps(net?.rx_bytes_per_second)} / ${mbps(net?.tx_bytes_per_second)}`],
-    ['Адрес ТВ (настроен)', document.body.dataset.tvHost || '—'],
-    ['Шлюз IPv4', net?.gateway_ipv4 || 'Недоступно'],
-    ['MTU', net?.mtu == null ? 'Недоступно' : String(net.mtu)],
-    ['Wi-Fi: сигнал / шум / SNR', net?.interface === 'wlan0' ? `${net.wifi_signal_dbm ?? '—'} / ${net.wifi_noise_dbm ?? '—'} дБм · ${net.wifi_snr_db ?? '—'} дБ` : 'Не применяется'],
-    ['RX: пакеты / ошибки / потери', `${net?.rx_packets ?? '—'} / ${net?.rx_errors ?? '—'} / ${net?.rx_dropped ?? '—'}`],
-    ['TX: пакеты / ошибки / потери', `${net?.tx_packets ?? '—'} / ${net?.tx_errors ?? '—'} / ${net?.tx_dropped ?? '—'}`],
-  ]);
 }
 
 function button(label, type, app, disabled, className) {
@@ -167,8 +154,64 @@ function renderHistory(points) {
   renderChart($('chart-cpu'), points, point => point.extended?.cpu_percent, {label:`Загрузка CPU за последние ${historyLabel}`, ceiling:100, ...options});
   renderChart($('chart-swap-in'), points, point => point.extended?.swap_in_kib_per_second, {label:`Чтение swap за последние ${historyLabel}`, alternate:true, ...options});
   renderChart($('chart-swap-out'), points, point => point.extended?.swap_out_kib_per_second, {label:`Запись swap за последние ${historyLabel}`, alternate:true, ...options});
-  renderChart($('chart-network-rx'), points, point => point.network?.rx_bytes_per_second == null ? null : point.network.rx_bytes_per_second * 8 / 1000000, {label:`Приём за последние ${historyLabel}`, ...options});
-  renderChart($('chart-network-tx'), points, point => point.network?.tx_bytes_per_second == null ? null : point.network.tx_bytes_per_second * 8 / 1000000, {label:`Передача за последние ${historyLabel}`, alternate:true, ...options});
+}
+
+function renderNetwork(info, metrics, vpnStatus, profiles) {
+  const online = info?.state === 'online';
+  const pill = $('network-connection');
+  pill.className = `status-pill ${info == null ? 'loading' : online ? 'online' : 'offline'}`;
+  pill.lastElementChild.textContent = info == null ? 'Состояние ТВ неизвестно' : online ? 'ТВ в сети' : 'ТВ недоступен';
+  const fresh = metrics?.is_fresh === true;
+  const net = fresh ? metrics.network : null;
+  const notice = $('network-notice');
+  notice.className = `notice ${metrics == null ? 'error' : fresh && net ? 'fresh' : metrics?.collected_at ? 'stale' : info?.state === 'offline' ? 'offline' : 'stale'}`;
+  notice.textContent = metrics == null ? 'Нет ответа от API мониторинга. Повторим запрос автоматически.' : fresh && net ? `Сетевые показатели актуальны · замер ${time(metrics.collected_at)}` : metrics?.collected_at ? `Нет актуальных сетевых данных · последний замер ${time(metrics.collected_at)} устарел` : info?.state === 'offline' ? 'Телевизор выключен или недоступен' : 'Сетевые показатели пока недоступны (возможно, SSH недоступен)';
+  const shown = value => value == null ? 'Недоступно' : String(value);
+  const dbm = value => value == null ? 'Недоступно' : `${number(value)} dBm`;
+  const counter = value => value == null ? 'Недоступно' : new Intl.NumberFormat('ru-RU').format(value);
+  const wifi = net?.interface === 'wlan0';
+  rows('network-details', [
+    ['Телевизор', info == null ? 'Неизвестно' : online ? 'Доступен для управления' : 'Недоступен', info == null ? 'state-unknown' : online ? 'state-online' : 'state-offline'],
+    ['Адрес ТВ (настроен)', document.body.dataset.tvHost || 'Недоступно'],
+    ['Активный интерфейс', shown(net?.interface)],
+    ['Шлюз по умолчанию', shown(net?.gateway_ipv4)],
+    ['Тип подключения', !net?.interface ? 'Недоступно' : wifi ? 'Wi-Fi' : net.interface.startsWith('eth') ? 'Ethernet' : 'Неизвестно'],
+    ['Сигнал Wi-Fi', wifi ? dbm(net.wifi_signal_dbm) : net?.interface ? 'Не применяется' : 'Недоступно'],
+    ['Шум Wi-Fi', wifi ? dbm(net.wifi_noise_dbm) : net?.interface ? 'Не применяется' : 'Недоступно'],
+    ['SNR Wi-Fi', wifi ? (net.wifi_snr_db == null ? 'Недоступно' : `${number(net.wifi_snr_db)} дБ`) : net?.interface ? 'Не применяется' : 'Недоступно'],
+    ['RX: ошибки / отброшено', `${counter(net?.rx_errors)} / ${counter(net?.rx_dropped)}`],
+    ['TX: ошибки / отброшено', `${counter(net?.tx_errors)} / ${counter(net?.tx_dropped)}`],
+  ]);
+  for (const [id, value] of [['network-rx-value', net?.rx_bytes_per_second], ['network-tx-value', net?.tx_bytes_per_second]]) {
+    setText(id, value == null ? '—' : number(value * 8 / 1000000));
+  }
+  const available = vpnStatus?.controller_available === true;
+  const vpn = available ? vpnStatus.vpn : null;
+  const activeIds = vpn?.active_profile_ids || [];
+  const activeNames = (profiles?.profiles || []).filter(profile => activeIds.includes(profile.id)).map(profile => profile.name);
+  const profile = vpn?.active_state === 'known' ? activeNames[0] || 'Название недоступно' : vpn?.active_state === 'ambiguous' ? `Неоднозначно: ${activeNames.join(', ') || 'названия недоступны'}` : vpn?.active_state === 'external' ? 'Внешняя конфигурация' : 'Неизвестно';
+  rows('network-vpn-details', [
+    ['VPN Controller', vpnStatus == null ? 'Состояние неизвестно (ошибка API)' : available ? 'Доступен' : 'Недоступен', vpnStatus == null ? 'state-unknown' : available ? 'state-online' : 'state-offline'],
+    ['Активный профиль', profile],
+    ['Xray', vpn?.xray_running == null ? 'Неизвестно' : vpn.xray_running ? 'Запущен' : 'Не запущен', vpn?.xray_running == null ? 'state-unknown' : vpn.xray_running ? 'state-online' : 'state-offline'],
+    ['SOCKS5', vpn?.proxy_reachable == null ? 'Неизвестно' : vpn.proxy_reachable ? 'Проверенный ресурс доступен' : 'Проверенный ресурс недоступен', vpn?.proxy_reachable == null ? 'state-unknown' : vpn.proxy_reachable ? 'state-online' : 'state-offline'],
+  ]);
+}
+
+async function loadNetwork() {
+  const info = await getOptional('/api/v1/tv/status');
+  if (document.hidden || state.tab !== 'network') return;
+  const metrics = await getOptional('/api/v1/tv/metrics');
+  if (document.hidden || state.tab !== 'network') return;
+  const vpnStatus = await getOptional('/api/v1/vpn/status');
+  if (document.hidden || state.tab !== 'network') return;
+  const profiles = vpnStatus?.controller_available ? await getOptional('/api/v1/vpn/profiles') : null;
+  if (document.hidden || state.tab !== 'network') return;
+  renderNetwork(info, metrics, vpnStatus, profiles);
+  const history = await getOptional('/api/v1/tv/metrics/history');
+  if (document.hidden || state.tab !== 'network') return;
+  if (history) renderTrafficChart($('chart-network-traffic'), history.points || [], {now:Date.now(), retentionMs:1800000, gapMs:refreshMs * 2.5});
+  else $('chart-network-traffic').innerHTML = '<p class="chart-empty">История временно недоступна. Повторим запрос автоматически.</p>';
 }
 
 function renderEvents(events) {
@@ -287,23 +330,28 @@ async function switchVpn() {
 }
 
 async function loadData() {
-  if (state.tab === 'vpn') { await loadVpn(); return; }
+  const tab = state.tab;
+  if (tab === 'vpn') { await loadVpn(); return; }
+  if (tab === 'network') { await loadNetwork(); return; }
   renderStatus(await getOptional('/api/v1/tv/status'));
-  if (document.hidden) return;
+  if (document.hidden || state.tab !== tab) return;
   renderMetrics(await getOptional('/api/v1/tv/metrics'));
-  if (document.hidden) return;
+  if (document.hidden || state.tab !== tab) return;
   const apps = await getOptional('/api/v1/tv/apps');
+  if (document.hidden || state.tab !== tab) return;
   if (apps) renderApps(apps.apps); else {
     $('app-list').textContent = 'Состояние приложений недоступно'; $('close-all').disabled = true;
   }
-  if (state.tab === 'resources' && !document.hidden) {
+  if (tab === 'resources') {
     renderProcesses(await getOptional('/api/v1/tv/processes'));
-    if (document.hidden) return;
+    if (document.hidden || state.tab !== tab) return;
     const history = await getOptional('/api/v1/tv/metrics/history');
+    if (document.hidden || state.tab !== tab) return;
     renderHistory(history?.points || []);
   }
-  if (state.tab === 'settings' && !document.hidden) {
+  if (tab === 'settings' && !document.hidden) {
     const events = await getOptional('/api/v1/tv/events');
+    if (document.hidden || state.tab !== tab) return;
     renderEvents(events?.events);
   }
 }

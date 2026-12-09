@@ -13,6 +13,7 @@
     <nav class="navigation" aria-label="Разделы">
       <button class="nav-item active" type="button" data-tab="home" aria-current="page"><svg aria-hidden="true"><use href="#icon-home"></use></svg><span>Главная</span></button>
       <button class="nav-item" type="button" data-tab="resources"><svg aria-hidden="true"><use href="#icon-chart"></use></svg><span>Ресурсы</span></button>
+      <button class="nav-item" type="button" data-tab="network"><svg aria-hidden="true"><use href="#icon-network"></use></svg><span>Сеть</span></button>
       <button class="nav-item" type="button" data-tab="vpn"><svg aria-hidden="true"><use href="#icon-switch"></use></svg><span>VPN</span></button>
       <button class="nav-item" type="button" data-tab="settings"><svg aria-hidden="true"><use href="#icon-settings"></use></svg><span>Настройки</span></button>
     </nav>
@@ -34,13 +35,18 @@
       <section id="panel-resources" class="panel" aria-labelledby="resources-title" hidden>
         <div class="page-heading"><div><span class="eyebrow">Диагностика</span><h1 id="resources-title">Ресурсы</h1><p class="muted">Показатели телевизора и история за {{ history_label }}</p></div></div>
         <div class="detail-grid"><article class="card"><h2>Память</h2><dl id="memory-details" class="detail-list"><dt>Состояние</dt><dd>Загрузка…</dd></dl></article><article class="card"><h2>Swap, CPU и время ТВ</h2><dl id="system-details" class="detail-list"><dt>Состояние</dt><dd>Загрузка…</dd></dl><p id="clock-warning" class="clock-warning" role="status" hidden></p></article></div>
-        <div class="section-heading"><div><span class="eyebrow">Пассивные счётчики</span><h2>Сеть</h2></div></div>
-        <div class="card"><dl id="network-details" class="detail-list"><dt>Состояние</dt><dd>Загрузка…</dd></dl><p class="metric-foot">Скорость рассчитана по счётчикам интерфейса. Адрес ТВ задан в настройках подключения.</p></div>
-        <div class="chart-grid network-charts"><article class="card chart-card"><h3>Приём · Мбит/с</h3><div id="chart-network-rx" class="chart"></div></article><article class="card chart-card"><h3>Передача · Мбит/с</h3><div id="chart-network-tx" class="chart"></div></article></div>
         <div class="section-heading"><div><span class="eyebrow">Последние {{ history_label }}</span><h2>История</h2></div></div>
         <div class="chart-grid"><article class="card chart-card"><h3>Использование RAM · МиБ</h3><div id="chart-ram" class="chart"></div></article><article class="card chart-card"><h3>Использование swap · МиБ</h3><div id="chart-swap" class="chart"></div></article><article class="card chart-card"><h3>Загрузка CPU · %</h3><div id="chart-cpu" class="chart"></div></article><article class="card chart-card"><h3>Активность swap</h3><p class="chart-subtitle">Чтение · КиБ/с</p><div id="chart-swap-in" class="chart"></div><p class="chart-subtitle">Запись · КиБ/с</p><div id="chart-swap-out" class="chart"></div></article></div>
         <div class="section-heading"><div><span class="eyebrow">По RSS</span><h2>Процессы</h2></div></div>
         <div class="card table-card"><p class="muted">RSS включает общие страницы памяти и не показывает уникальный расход приложения.</p><div id="process-empty" class="empty-state">Загрузка списка…</div><table id="process-table" hidden><thead><tr><th>PID</th><th>Процесс</th><th>RSS</th><th>VSZ</th><th>RAM</th></tr></thead><tbody id="process-body"></tbody></table></div>
+      </section>
+      <section id="panel-network" class="panel" aria-labelledby="network-title" hidden>
+        <div class="page-heading"><div><span class="eyebrow">Пассивная диагностика</span><h1 id="network-title">Сеть</h1><p class="muted">Подключение и трафик телевизора</p></div><div id="network-connection" class="status-pill loading" role="status"><span class="status-dot"></span><span>Загрузка…</span></div></div>
+        <div id="network-notice" class="notice" role="status">Получаем сетевые показатели…</div>
+        <div class="detail-grid"><article class="card"><h2>Состояние подключения</h2><dl id="network-details" class="detail-list"><dt>Состояние</dt><dd>Загрузка…</dd></dl><p class="metric-foot">Адрес ТВ задан в настройках подключения. Доступность SOCKS относится только к проверенному ресурсу и не подтверждает маршрут всего трафика ТВ.</p></article><article class="card"><h2>VPN</h2><dl id="network-vpn-details" class="detail-list"><dt>Состояние</dt><dd>Загрузка…</dd></dl></article></div>
+        <div class="section-heading"><div><span class="eyebrow">Последние 30 минут</span><h2>Сетевой трафик</h2></div></div>
+        <div class="network-speed-grid"><article class="card metric-card"><div class="card-label">Приём · RX</div><div id="network-rx-value" class="metric-value">—</div><div class="metric-detail">Мбит/с</div></article><article class="card metric-card"><div class="card-label">Передача · TX</div><div id="network-tx-value" class="metric-value">—</div><div class="metric-detail">Мбит/с</div></article></div>
+        <article class="card chart-card network-traffic-chart"><div class="chart-legend" aria-hidden="true"><span class="legend-rx">RX · приём</span><span class="legend-tx">TX · передача</span></div><div id="chart-network-traffic" class="chart" aria-live="polite"><p class="chart-empty">Загрузка истории…</p></div><p class="metric-foot">Скорость в Мбит/с рассчитана сервером по счётчикам интерфейса. Разрывы измерений остаются разрывами на графике.</p></article>
       </section>
       <section id="panel-vpn" class="panel" aria-labelledby="vpn-title" hidden>
         <div class="page-heading"><div><span class="eyebrow">Домашний шлюз</span><h1 id="vpn-title">VPN</h1><p class="muted">Выбор профиля для существующего Xray-шлюза</p></div><div id="vpn-controller" class="status-pill loading" role="status"><span class="status-dot"></span><span>Загрузка…</span></div></div>

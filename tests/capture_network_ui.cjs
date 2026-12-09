@@ -1,0 +1,38 @@
+/* Capture the local fixture with a real emulated viewport through Chrome DevTools. */
+const fs = require('node:fs');
+
+const [widthArg, output] = process.argv.slice(2);
+const width = Number(widthArg);
+if (![390, 1440].includes(width) || !output) throw new Error('Usage: node capture_network_ui.cjs 390|1440 output.png');
+
+(async () => {
+  const targets = await (await fetch('http://127.0.0.1:18766/json/list')).json();
+  const target = targets.find(item => item.type === 'page');
+  if (!target) throw new Error('No Chrome page target');
+  const socket = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => {
+    socket.addEventListener('open', resolve, {once:true});
+    socket.addEventListener('error', reject, {once:true});
+  });
+  let id = 0;
+  const pending = new Map();
+  socket.addEventListener('message', event => {
+    const message = JSON.parse(event.data);
+    if (!pending.has(message.id)) return;
+    const {resolve, reject} = pending.get(message.id); pending.delete(message.id);
+    if (message.error) reject(new Error(message.error.message)); else resolve(message.result);
+  });
+  const send = (method, params = {}) => new Promise((resolve, reject) => {
+    const next = ++id; pending.set(next, {resolve, reject});
+    socket.send(JSON.stringify({id:next, method, params}));
+  });
+  await send('Page.enable');
+  await send('Emulation.setDeviceMetricsOverride', {width, height:width === 390 ? 1900 : 1400, deviceScaleFactor:1, mobile:width === 390});
+  await send('Page.navigate', {url:'http://127.0.0.1:18765/network'});
+  await new Promise(resolve => setTimeout(resolve, 2200));
+  const dimensions = await send('Runtime.evaluate', {expression:'JSON.stringify({width:innerWidth, scrollWidth:document.documentElement.scrollWidth, active:document.querySelector(".nav-item.active")?.dataset.tab, rxLines:document.querySelectorAll("#chart-network-traffic polyline.series:not(.series-alt)").length, txLines:document.querySelectorAll("#chart-network-traffic polyline.series-alt").length, points:document.querySelectorAll("#chart-network-traffic circle").length})', returnByValue:true});
+  console.log(dimensions.result.value);
+  const screenshot = await send('Page.captureScreenshot', {format:'png', captureBeyondViewport:false});
+  fs.writeFileSync(output, Buffer.from(screenshot.data, 'base64'));
+  socket.close();
+})().catch(error => { console.error(error); process.exitCode = 1; });

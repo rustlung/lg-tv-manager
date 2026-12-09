@@ -121,7 +121,7 @@ svg {
   left:0;
   right:0;
   display:grid;
-  grid-template-columns:repeat(4,minmax(0,1fr));
+  grid-template-columns:repeat(5,minmax(0,1fr));
   gap:4px;
   padding:8px max(12px,env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));
   background:#181a22;
@@ -500,6 +500,9 @@ h3 {
   font-weight:650;
   font-variant-numeric:tabular-nums
 }
+.detail-list dd.state-online {color:var(--green)}
+.detail-list dd.state-offline {color:var(--red)}
+.detail-list dd.state-unknown {color:var(--amber)}
 
 .chart-card {
   padding:18px
@@ -547,6 +550,23 @@ h3 {
   color:var(--muted);
   font-size:.87rem;
   text-align:center
+}
+
+.network-speed-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:12px}
+.network-traffic-chart {margin-top:0}
+.network-traffic-chart .chart {min-height:220px}
+.network-traffic-chart .chart svg {max-height:300px}
+.chart-legend {display:flex;flex-wrap:wrap;gap:8px 20px;margin-bottom:8px;font-size:.88rem;font-weight:650}
+.chart-legend span {display:inline-flex;align-items:center;gap:8px}
+.chart-legend span::before {content:"";width:18px;border-top:3px solid var(--accent)}
+.chart-legend .legend-tx::before {border-color:var(--amber)}
+.chart .point-rx {fill:var(--accent);stroke:none}
+.chart .point-tx {fill:var(--amber);stroke:none}
+@media (max-width:599px) {
+  .nav-item {font-size:.66rem}
+  .nav-item svg {width:18px;height:18px}
+  .network-speed-grid .metric-card {min-height:130px;padding:14px}
+  .network-speed-grid .metric-value {font-size:clamp(1.7rem,8vw,2.4rem)}
 }
 
 .table-card {
