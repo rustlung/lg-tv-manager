@@ -16,7 +16,7 @@ dev = ["pytest>=8,<9", "httpx>=0.27,<1", "ruff>=0.8,<1"]
 where = ["src"]
 
 [tool.setuptools.package-data]
-lg_tv_manager = ["templates/*.html", "static/*.css", "static/*.js"]
+lg_tv_manager = ["templates/*.html", "static/*.css", "static/*.js", "static/*.svg"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
