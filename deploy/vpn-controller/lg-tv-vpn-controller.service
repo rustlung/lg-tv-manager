@@ -12,6 +12,7 @@ Restart=on-failure
 RestartSec=5
 RuntimeDirectory=lg-tv-vpn
 RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
 StateDirectory=lg-tv-vpn-controller
 StateDirectoryMode=0700
 UMask=0007

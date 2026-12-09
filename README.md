@@ -54,6 +54,8 @@ Copy-Item .env.example .env
 - `POST /api/v1/vpn/switch`: запрос по одному `profile_id`, HTTP 202 и идентификатор операции. Действуют те же проверки LAN, Host, Origin и заголовка действия.
 - `GET /api/v1/vpn/operations/last`, `/api/v1/vpn/operations/{operation_id}`: состояние выполняющейся или последней операции, включая результат отката. Контроллер доступен независимо от телевизора.
 
+Для раздельного `stop`/`start` VPN Controller каталог Unix-сокета сохраняется настройкой `RuntimeDirectoryPreserve=yes`. Причина ранее наблюдавшейся потери связи, порядок обновления unit и ручная проверка приведены в [M7.3.1](docs/M7_3_1_CONTROLLER_RECOVERY.md). Самостоятельное восстановление после reboot проверяется отдельно.
+
 ### Управляемые приложения
 
 По умолчанию разрешены SmartTwitch Legacy (`com.tbsniller.smarttwitchwebostv.m1`) и КиноПаб (`kinopub.webos`). ID SmartTwitch подтверждён read-only командой `ares-install --device lgtv --list` на физическом ТВ. Реестр можно задать переменной `MANAGED_APPS` как JSON-объект вида `{"kinopub.webos":"КиноПаб"}`. Произвольные App ID через HTTP запрещены; YouTube (`youtube.leanback.v4`) нельзя добавлять в реестр из-за ограничения Developer Mode на закрытие официальных приложений.
