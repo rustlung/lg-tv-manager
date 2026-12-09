@@ -23,9 +23,13 @@ def test_network_page_and_existing_navigation():
         for marker in (
             "network-details", "network-vpn-details", "chart-network-traffic",
             "diagnostics-check", "diagnostics-state", "diagnostics-https-body",
+            "speed-quick", "speed-extended", "speed-results", "speed-empty",
         ):
             assert f'id="{marker}"' in html
-        for asset in ("style.css", "app.js", "charts.js", "diagnostics.js"):
+        assert 'rel="icon"' in html
+        for asset in (
+            "style.css", "app.js", "charts.js", "diagnostics.js", "speed-test.js", "favicon.svg"
+        ):
             assert client.get(f"/static/{asset}").status_code == 200
         assert client.get("/healthz").json() == {"status": "ok"}
 
@@ -46,6 +50,17 @@ def test_active_diagnostics_frontend():
     if node is None:
         pytest.skip("Node.js is unavailable")
     script = Path(__file__).with_name("diagnostics_ui.cjs")
+    result = subprocess.run(
+        [node, str(script)], capture_output=True, text=True, timeout=15, check=False
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_speed_test_frontend():
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node.js is unavailable")
+    script = Path(__file__).with_name("speed_test_ui.cjs")
     result = subprocess.run(
         [node, str(script)], capture_output=True, text=True, timeout=15, check=False
     )

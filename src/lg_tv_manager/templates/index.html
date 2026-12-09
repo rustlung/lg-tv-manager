@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#101117"><title>LG TV Manager</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', path='/favicon.svg') }}">
   <link rel="stylesheet" href="{{ url_for('static', path='/style.css') }}">
   <script type="module" src="{{ url_for('static', path='/app.js') }}"></script>
 </head>
@@ -59,6 +60,18 @@
           <div class="card diagnostics-table-card"><table class="diagnostics-table"><thead><tr><th scope="col">Ресурс</th><th scope="col"><span class="source-long">Сервер · Direct</span><span class="source-short">Direct</span></th><th scope="col"><span class="source-long">Сервер · SOCKS5</span><span class="source-short">SOCKS5</span></th><th scope="col"><span class="source-long">Телевизор</span><span class="source-short">TV</span></th></tr></thead><tbody id="diagnostics-https-body"></tbody></table></div>
           <p id="diagnostics-route" class="notice diagnostics-route" role="status"></p>
           <p class="metric-foot">Direct — прямой запрос домашнего сервера. SOCKS5 — запрос сервера через Xray; действующие правила Xray могут направить его вне VPN-туннеля. Запросы с ТВ учитывают действующие исключения SmartTwitch Direct и KinoPub CDN Direct. HTTP-ответ подтверждает сетевую доступность проверенного ресурса, но не полную работу сервиса. В ячейке указано полное время HTTPS-запроса, не пинг. TCP-фаза ТВ при прозрачном проксировании может не отражать задержку до удалённого ресурса.</p>
+        </div>
+        <div class="section-heading diagnostics-heading"><div><span class="eyebrow">По запросу · загрузка</span><h2 id="speed-title">Тест скорости</h2></div><div class="speed-actions"><button id="speed-quick" class="button primary" type="button">Быстрый тест <small>10 МБ × 3 · всего 30 МБ</small></button><button id="speed-extended" class="button secondary" type="button">Расширенный тест <small>50 МБ × 3 · всего 150 МБ</small></button></div></div>
+        <div id="speed-state" class="notice" role="status">Тест скорости ещё не запускался.</div>
+        <p id="speed-meta" class="timestamp" hidden></p>
+        <div id="speed-empty" class="card empty-state">Выберите режим, чтобы измерить входящую скорость загрузки через Cloudflare. Тест не запускается автоматически.</div>
+        <div id="speed-results" hidden>
+          <p id="speed-result-label" class="muted diagnostics-result-label"></p>
+          <p id="speed-mode" class="muted"></p>
+          <p id="speed-progress" class="muted" role="status"></p><div class="speed-progress-track" aria-hidden="true"><span id="speed-progress-bar"></span></div>
+          <div id="speed-sources" class="speed-sources"></div>
+          <p id="speed-route" class="notice diagnostics-route" role="status"></p>
+          <p class="metric-foot">Измерения выполняются последовательно. Разные дата-центры Cloudflare и изменчивость сети ограничивают прямую сопоставимость скоростей. SOCKS5 не обязательно означает VPN-туннель: действуют текущие правила Xray.</p>
         </div>
       </section>
       <section id="panel-vpn" class="panel" aria-labelledby="vpn-title" hidden>

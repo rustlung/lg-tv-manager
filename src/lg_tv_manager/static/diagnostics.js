@@ -11,9 +11,9 @@ const sources = [
   ['tv', 'Телевизор', 'TV'],
 ];
 const basic = [
-  ['server_direct', 'icmp', 'tv', 'ICMP · телевизор', 'С домашнего сервера'],
-  ['server_direct', 'dns', 'internet', 'DNS · Cloudflare', 'С домашнего сервера'],
-  ['tv', 'dns', 'internet', 'DNS · Cloudflare', 'С телевизора'],
+  ['server_direct', 'icmp', 'tv', 'ICMP · Сервер → ТВ', 'С домашнего сервера'],
+  ['server_direct', 'dns', 'internet', 'DNS · Сервер', 'С домашнего сервера'],
+  ['tv', 'dns', 'internet', 'DNS · Телевизор', 'С телевизора'],
 ];
 const errors = {
   tv_unavailable:'Телевизор недоступен', ssh_unavailable:'SSH недоступен',
@@ -115,7 +115,7 @@ function renderResults(operation, previous, interrupted) {
   routeElement.textContent = route.text;
 }
 
-export function createDiagnostics({isActive, fetcher = fetch, pollMs = 2000, waitMs = 65000} = {}) {
+export function createDiagnostics({isActive, isBlocked = () => false, onChange = () => {}, fetcher = fetch, pollMs = 2000, waitMs = 65000} = {}) {
   let operationId = null, current = null, lastResult = null, starting = false, inFlight = false;
   let deadline = 0, pausedAt = null, timer = null, message = 'Проверка ещё не запускалась.', tone = '';
   const active = () => isActive?.() === true;
@@ -123,7 +123,8 @@ export function createDiagnostics({isActive, fetcher = fetch, pollMs = 2000, wai
   const setMessage = (text, className = '') => { message = text; tone = className; render(); };
 
   function render() {
-    byId('diagnostics-check').disabled = starting || operationId !== null;
+    byId('diagnostics-check').disabled = starting || operationId !== null || isBlocked();
+    onChange();
     const notice = byId('diagnostics-state'); notice.className = `notice ${tone}`; notice.textContent = message;
     const meta = byId('diagnostics-meta');
     const completed = current?.state === 'finished' ? current : lastResult;
@@ -176,7 +177,7 @@ export function createDiagnostics({isActive, fetcher = fetch, pollMs = 2000, wai
   }
 
   async function start() {
-    if (starting || operationId) return;
+    if (starting || operationId || isBlocked()) return;
     starting = true; current = null; setMessage('Запускаем проверку…', 'stale');
     try {
       const response = await fetcher('/api/v1/tv/diagnostics', {method:'POST', headers:{'X-LG-TV-Action':'1'}});

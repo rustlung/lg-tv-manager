@@ -50,10 +50,19 @@ try {
         $state = $result | ConvertFrom-Json
         if ($state.width -ne $width -or $state.scrollWidth -gt $width -or
             $state.active -ne 'network' -or $state.rxLines -lt 2 -or $state.txLines -lt 2 -or
-            -not $state.initial.empty -or -not $state.initial.checkEnabled -or
+            -not $state.initial.empty -or -not $state.initial.speedEmpty -or
+            -not $state.initial.checkEnabled -or
+            -not $state.duringDiagnostics.quickDisabled -or
+            -not $state.duringDiagnostics.extendedDisabled -or
+            -not $state.duringSpeed.quickDisabled -or
+            -not $state.duringSpeed.extendedDisabled -or
+            -not $state.duringSpeed.diagnosticsDisabled -or
             $state.diagnostics -ne 18 -or -not $state.finished -or
             -not $state.routeChanged -or -not $state.twitch401 -or -not $state.expanded -or
-            $state.passiveRx -ne '4') {
+            $state.passiveRx -ne '4' -or -not $state.speedFinished -or
+            $state.speedSources -ne 3 -or $state.speedProgress -notmatch '3 из 3' -or
+            $state.speedValues[0] -notmatch '137,91' -or $state.speedValues[1] -notmatch '15,69' -or
+            $state.speedValues[2] -notmatch '24,41' -or -not $state.favicon) {
             throw "Unexpected graph at $width px: $result"
         }
         Write-Output "$width px: $result; screenshot: $screenshot"

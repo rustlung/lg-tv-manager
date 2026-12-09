@@ -1,4 +1,4 @@
-"""Local-only browser fixture for the M7.5.1 network page; never contacts a TV."""
+"""Local-only browser fixture for the network page; never contacts a TV."""
 
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -16,6 +16,10 @@ templates = Jinja2Templates(directory=root / "templates")
 diagnostic_calls = 0
 diagnostic_started = None
 diagnostic_id = "a" * 32
+speed_calls = 0
+speed_started = None
+speed_mode = "quick"
+speed_id = "b" * 32
 
 
 @app.get("/")
@@ -151,6 +155,51 @@ def diagnostics_status(operation_id: str):
         "finished_at": datetime.now(UTC).isoformat() if finished else None,
         "results": results if finished else results[:6],
         "route_consistent": False if finished else None,
+    }
+
+
+def speed_results(mode: str):
+    size = 10_000_000 if mode == "quick" else 50_000_000
+    return [
+        {"source": source, "status": "success", "error": None,
+         "requested_bytes": size, "downloaded_bytes": size, "http_status": 200,
+         "total_ms": total, "ttfb_ms": ttfb, "average_mbps": average,
+         "transfer_mbps": transfer, "colo": colo}
+        for source, total, ttfb, average, transfer, colo in (
+            ("server_direct", 580, 40, 137.91, 148.15, "ARN"),
+            ("server_vpn", 5100, 130, 15.69, 16.10, "AMS"),
+            ("tv", 3277, 210, 24.41, 26.08, "AMS"),
+        )
+    ]
+
+
+@app.post("/api/v1/tv/speed-test")
+async def start_speed_test(request: Request):
+    global speed_calls, speed_started, speed_mode
+    speed_mode = (await request.json())["mode"]
+    speed_calls = 0
+    speed_started = datetime.now(UTC)
+    return JSONResponse(status_code=202, content={
+        "id": speed_id, "mode": speed_mode, "state": "running",
+        "started_at": speed_started.isoformat(), "finished_at": None,
+        "results": [], "route_consistent": None,
+    })
+
+
+@app.get("/api/v1/tv/speed-test/{operation_id}")
+def speed_status(operation_id: str):
+    global speed_calls
+    if operation_id != speed_id or speed_started is None:
+        return JSONResponse(status_code=404, content={"error": {"code": "operation_not_found"}})
+    speed_calls += 1
+    finished = speed_calls >= 3
+    return {
+        "id": speed_id, "mode": speed_mode,
+        "state": "finished" if finished else "running",
+        "started_at": speed_started.isoformat(),
+        "finished_at": datetime.now(UTC).isoformat() if finished else None,
+        "results": speed_results(speed_mode)[:speed_calls],
+        "route_consistent": True if finished else None,
     }
 
 

@@ -846,7 +846,28 @@ dialog p {
 .diagnostics-fields {grid-template-columns:minmax(0,1fr) minmax(0,1fr);margin:12px 0 4px;font-size:.8rem}
 .diagnostics-fields dd {overflow-wrap:anywhere}
 .diagnostics-route {margin:16px 0 0}
+.speed-actions {display:flex;flex-wrap:wrap;gap:10px}
+.speed-actions .button {display:flex;flex-direction:column;align-items:flex-start;gap:2px}
+.speed-actions small {font-size:.75rem;font-weight:400;opacity:.85}
+.speed-sources {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:12px}
+.speed-card {min-width:0}
+.speed-card-heading {display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.speed-card h4 {margin:0;font-size:1rem}
+.speed-state {color:var(--muted);font-size:.8rem}
+.speed-state.online {color:var(--green)}
+.speed-state.offline {color:var(--red)}
+.speed-value {display:block;margin:12px 0 8px;font-size:clamp(1.15rem,2vw,1.5rem)}
+.speed-bar,.speed-progress-track {height:7px;border-radius:20px;background:var(--line);overflow:hidden}
+.speed-bar span,.speed-progress-track span {display:block;height:100%;border-radius:20px;background:var(--accent)}
+.speed-progress-track {margin-top:5px}
+.speed-outcome {font-size:.82rem;color:var(--muted);margin:10px 0}
+.speed-detail {margin-top:12px;font-size:.85rem}
+.speed-detail summary {cursor:pointer;color:var(--accent)}
+.speed-detail summary:focus-visible {outline:3px solid var(--accent);outline-offset:3px}
 @media (max-width:699px) {
+  .speed-sources {grid-template-columns:minmax(0,1fr)}
+  .speed-actions {width:100%}
+  .speed-actions .button {flex:1 1 160px}
   .diagnostics-basic {grid-template-columns:minmax(0,1fr)}
   .diagnostics-table-card {padding:0;background:transparent;border:0}
   .diagnostics-table,.diagnostics-table tbody,.diagnostics-table tr,.diagnostics-table th,.diagnostics-table td {display:block;width:100%}

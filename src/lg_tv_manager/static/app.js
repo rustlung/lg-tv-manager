@@ -1,5 +1,6 @@
 import {renderChart, renderTrafficChart} from './charts.js';
 import {createDiagnostics} from './diagnostics.js';
+import {createSpeedTest} from './speed-test.js';
 
 const $ = id => document.getElementById(id);
 const refreshMs = Math.max(1000, Number(document.body.dataset.refreshMs) || 5000);
@@ -7,7 +8,15 @@ const retentionMs = (Number(document.body.dataset.historySeconds) || 1800) * 100
 const historyLabel = document.body.dataset.historyLabel || '30 мин';
 const labels = {running:'Запущено', stopped:'Не запущено', not_installed:'Не установлено', unknown:'Состояние неизвестно', offline:'Телевизор недоступен'};
 const state = {tab:'home', actionBusy:false, refreshPromise:null, timer:null, toastTimer:null, info:null, metrics:null, apps:[], vpnProfiles:[], vpnStatus:null, vpnRouting:null, vpnRoutingTarget:null, vpnBusy:false, vpnTarget:null};
-const diagnostics = createDiagnostics({isActive:() => !document.hidden && state.tab === 'network'});
+let diagnostics, speedTest;
+const syncNetworkActions = () => {
+  const diagnosticsBusy = Boolean(diagnostics?.snapshot().starting || diagnostics?.snapshot().operationId);
+  const speedBusy = Boolean(speedTest?.snapshot().starting || speedTest?.snapshot().operationId);
+  $('diagnostics-check').disabled = Boolean(diagnosticsBusy || speedBusy);
+  for (const mode of ['quick', 'extended']) $(`speed-${mode}`).disabled = Boolean(diagnosticsBusy || speedBusy);
+};
+diagnostics = createDiagnostics({isActive:() => !document.hidden && state.tab === 'network', isBlocked:() => Boolean(speedTest?.snapshot().starting || speedTest?.snapshot().operationId), onChange:syncNetworkActions});
+speedTest = createSpeedTest({isActive:() => !document.hidden && state.tab === 'network', isBlocked:() => Boolean(diagnostics?.snapshot().starting || diagnostics?.snapshot().operationId), onChange:syncNetworkActions});
 const number = value => new Intl.NumberFormat('ru-RU', {maximumFractionDigits:1}).format(value);
 const percent = value => value == null ? '—' : `${number(value)} %`;
 const time = value => value ? new Date(value).toLocaleString('ru-RU', {dateStyle:'short', timeStyle:'medium'}) : '—';
@@ -405,6 +414,7 @@ for (const item of document.querySelectorAll('.nav-item')) item.addEventListener
     const selected = panel.id === `panel-${tab}`; panel.hidden = !selected; panel.classList.toggle('active', selected);
   }
   diagnostics.sync();
+  speedTest.sync();
   if (state.refreshPromise) await state.refreshPromise;
   await refresh();
 });
@@ -427,8 +437,11 @@ for (const [key, id, name] of [['smarttwitch_direct','vpn-route-twitch','SmartTw
 $('vpn-routing-cancel').addEventListener('click', () => { state.vpnRoutingTarget = null; $('vpn-routing-dialog').close(); });
 $('vpn-routing-confirm').addEventListener('click', () => { $('vpn-routing-dialog').close(); setVpnRouting(); });
 $('diagnostics-check').addEventListener('click', () => diagnostics.start());
+$('speed-quick').addEventListener('click', () => speedTest.start('quick'));
+$('speed-extended').addEventListener('click', () => speedTest.start('extended'));
 document.addEventListener('visibilitychange', () => {
   diagnostics.sync();
+  speedTest.sync();
   if (document.hidden) { clearTimeout(state.timer); state.timer = null; }
   else if (state.refreshPromise) state.refreshPromise.then(() => refresh());
   else refresh();
