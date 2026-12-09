@@ -36,7 +36,7 @@ class SshDiagnostics:
             runner,
         )
 
-    async def _run(self, command: str) -> str:
+    async def _run_result(self, command: str) -> CommandResult:
         argv = [
             "ssh",
             "-o",
@@ -65,7 +65,7 @@ class SshDiagnostics:
             ]
         )
         result = await self.runner(argv, self.command_timeout)
-        if result.returncode:
+        if result.returncode == 255:
             error = result.stderr.lower()
             if "permission denied" in error or "publickey" in error:
                 raise AuthenticationFailure("SSH authentication failed")
@@ -84,8 +84,31 @@ class SshDiagnostics:
                 )
             ):
                 raise ConnectionFailure("SSH connection unavailable")
+            raise ConnectionFailure("SSH connection unavailable")
+        return result
+
+    async def _run(self, command: str) -> str:
+        result = await self._run_result(command)
+        if result.returncode:
             raise CommandFailed("SSH diagnostic command failed")
         return result.stdout
+
+    async def network_check(self, kind: str, target: str) -> CommandResult:
+        from lg_tv_manager.active_diagnostics import TARGETS, WRITE_OUT
+
+        if target not in TARGETS or kind not in {"dns", "https"}:
+            raise ValueError("unsupported diagnostic operation")
+        host = TARGETS[target]
+        if kind == "dns":
+            if target != "internet":
+                raise ValueError("unsupported DNS target")
+            command = f"nslookup {host}"
+        else:
+            command = (
+                "curl -sS -I -o /dev/null -w '" + WRITE_OUT + "' "
+                "--connect-timeout 3 --max-time 6 --noproxy '*' https://" + host + "/"
+            )
+        return await self._run_result(command)
 
     async def memory(self) -> str:
         return await self._run("free -m")
@@ -109,7 +132,7 @@ class SshDiagnostics:
             "printf '\\n__LGTV_ROUTE__\\n'; cat /proc/net/route; "
             "printf '\\n__LGTV_WIRELESS__\\n'; cat /proc/net/wireless; "
             "for iface in wlan0 eth0; do printf '\\n__LGTV_IFACE_%s__\\n' \"$iface\"; "
-            "cat /sys/class/net/\"$iface\"/operstate "
-            "/sys/class/net/\"$iface\"/carrier "
-            "/sys/class/net/\"$iface\"/mtu 2>/dev/null; done"
+            'cat /sys/class/net/"$iface"/operstate '
+            '/sys/class/net/"$iface"/carrier '
+            '/sys/class/net/"$iface"/mtu 2>/dev/null; done'
         )

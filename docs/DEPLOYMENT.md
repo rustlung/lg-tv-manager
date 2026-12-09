@@ -87,6 +87,8 @@ docker compose exec lg-tv-manager python -c "import urllib.request; print(urllib
 
 В `metrics` проверьте RAM, swap, `extended.uptime_seconds`, `extended.tv_time_utc`, `extended.clock_skew_seconds`; дополнительные поля могут стать доступны после следующего опроса. Для процессов запросите `/api/v1/tv/processes`, для событий — `/api/v1/tv/events`. API использует фиксированные диагностические SSH-команды. Не выполняйте POST-команды в ходе read-only проверки.
 
+После отдельного обновления host VPN Controller и веб-контейнера ручную приёмку M7.3 проводить по [инструкции активной диагностики](ACTIVE_DIAGNOSTICS.md). Она запускается POST-запросом и выполняет реальные внешние HTTPS-проверки; приведённая выше read-only проверка контейнера её не запускает.
+
 ## 4. Эксплуатация и ограничения
 
 ```bash

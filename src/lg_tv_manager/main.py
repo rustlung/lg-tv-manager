@@ -8,6 +8,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
+from lg_tv_manager.active_diagnostics import ActiveDiagnostics
 from lg_tv_manager.config import Settings
 from lg_tv_manager.events import EventLog, EventsResponse
 from lg_tv_manager.infrastructure.ssh import SshDiagnostics
@@ -46,22 +47,23 @@ def create_app(
     monitor_service: MonitorService | None = None,
     app_service: AppService | None = None,
     vpn_service: VpnService | None = None,
+    active_service: ActiveDiagnostics | None = None,
 ) -> FastAPI:
     settings = settings or Settings()
     events = EventLog(settings.event_log_max_records)
+    diagnostics = None
+    if settings.tv_ssh_key_path and settings.tv_ssh_known_hosts_path:
+        diagnostics = SshDiagnostics(
+            settings.tv_host,
+            settings.tv_ssh_port,
+            settings.tv_ssh_user,
+            settings.tv_ssh_key_path,
+            settings.tv_ssh_known_hosts_path,
+            settings.connect_timeout_seconds,
+            settings.command_timeout_seconds,
+            legacy_rsa=settings.tv_ssh_legacy_rsa,
+        )
     if monitor_service is None:
-        diagnostics = None
-        if settings.tv_ssh_key_path and settings.tv_ssh_known_hosts_path:
-            diagnostics = SshDiagnostics(
-                settings.tv_host,
-                settings.tv_ssh_port,
-                settings.tv_ssh_user,
-                settings.tv_ssh_key_path,
-                settings.tv_ssh_known_hosts_path,
-                settings.connect_timeout_seconds,
-                settings.command_timeout_seconds,
-                legacy_rsa=settings.tv_ssh_legacy_rsa,
-            )
         monitor_service = MonitorService(diagnostics, settings, events)
 
     @asynccontextmanager
@@ -79,6 +81,7 @@ def create_app(
             yield
         finally:
             await monitor_service.close()
+            await app.state.active_service.close()
 
     app = FastAPI(title="LG TV Manager", lifespan=lifespan)
 
@@ -98,6 +101,9 @@ def create_app(
         if settings.vpn_enabled
         else None,
         events,
+    )
+    app.state.active_service = active_service or ActiveDiagnostics(
+        diagnostics, app.state.vpn_service, settings.tv_host
     )
     cli = WebOsCli(settings.webos_device_name, settings.command_timeout_seconds)
     app.state.tv_service = tv_service or TvService(cli)
@@ -147,6 +153,42 @@ def create_app(
     @app.get("/api/v1/tv/events", response_model=EventsResponse)
     async def recent_events(request: Request):
         return request.app.state.events.recent()
+
+    @app.post("/api/v1/tv/diagnostics")
+    async def start_diagnostics(request: Request):
+        if request.headers.get("content-length", "0") != "0" or request.headers.get(
+            "transfer-encoding"
+        ):
+            return JSONResponse(
+                status_code=422,
+                content={
+                    "error": {"code": "invalid_request", "message": "Тело запроса не допускается"}
+                },
+            )
+        result, status_code = await request.app.state.active_service.start()
+        return JSONResponse(status_code=status_code, content=result)
+
+    @app.get("/api/v1/tv/diagnostics/{operation_id}")
+    async def diagnostic_operation(request: Request, operation_id: str):
+        if not OPERATION_ID.fullmatch(operation_id):
+            return JSONResponse(
+                status_code=422,
+                content={
+                    "error": {
+                        "code": "invalid_operation",
+                        "message": "Недопустимый идентификатор операции",
+                    }
+                },
+            )
+        result = request.app.state.active_service.status(operation_id)
+        if result is None:
+            return JSONResponse(
+                status_code=404,
+                content={
+                    "error": {"code": "operation_not_found", "message": "Операция не найдена"}
+                },
+            )
+        return result
 
     def vpn_error(code: str, status: int) -> JSONResponse:
         messages = {

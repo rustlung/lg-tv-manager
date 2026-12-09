@@ -104,6 +104,7 @@ class VpnSocketClient:
 
     async def call(self, operation: str, **fields: object) -> dict:
         writer = None
+        timeout = 44 if operation == "diagnose" else self.request_timeout
         try:
             reader, writer = await asyncio.wait_for(
                 asyncio.open_unix_connection(str(self.path), limit=MAX_RESPONSE),
@@ -114,7 +115,7 @@ class VpnSocketClient:
                 raise VpnUnavailable
             writer.write(payload + b"\n")
             await asyncio.wait_for(writer.drain(), self.request_timeout)
-            raw = await asyncio.wait_for(reader.readline(), self.request_timeout)
+            raw = await asyncio.wait_for(reader.readline(), timeout)
             if not raw or len(raw) >= MAX_RESPONSE or not raw.endswith(b"\n"):
                 raise VpnUnavailable
             response = json.loads(raw)

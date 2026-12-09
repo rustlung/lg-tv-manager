@@ -10,6 +10,9 @@ import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
+from lg_tv_manager.active_diagnostics import host_checks
+from lg_tv_manager.config import Settings
+
 PROFILE_ID = re.compile(r"[0-9a-f]{64}\Z")
 MAX_REQUEST = 4096
 logger = logging.getLogger(__name__)
@@ -148,9 +151,12 @@ class Controller:
             "operation": {"op", "operation_id"},
             "routing": {"op"},
             "set-routing": {"op", "smarttwitch_direct", "kinopub_cdn_direct"},
+            "diagnose": {"op"},
         }
         if op not in allowed or set(request) != allowed[op]:
             return {"code": "invalid_request"}
+        if op == "diagnose":
+            return {"results": await host_checks(Settings().tv_host)}
         if op in {"status", "active"}:
             data = await self._status()
             return (
