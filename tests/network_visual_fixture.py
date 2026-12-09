@@ -5,7 +5,7 @@ from pathlib import Path
 
 import uvicorn
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -13,6 +13,9 @@ root = Path(__file__).resolve().parents[1] / "src" / "lg_tv_manager"
 app = FastAPI()
 app.mount("/static", StaticFiles(directory=root / "static"), name="static")
 templates = Jinja2Templates(directory=root / "templates")
+diagnostic_calls = 0
+diagnostic_started = None
+diagnostic_id = "a" * 32
 
 
 @app.get("/")
@@ -96,6 +99,59 @@ def vpn_profiles():
 @app.get("/api/v1/tv/apps")
 def apps():
     return {"apps": []}
+
+
+def diagnostic_results():
+    checked_at = datetime.now(UTC).isoformat()
+
+    def item(source, kind, target, reachable=True, code=None, error=None):
+        return {
+            "source": source, "kind": kind, "target": target, "checked_at": checked_at,
+            "reachable": reachable, "http_status": code, "error": error,
+            "dns_ms": 8.5 if kind == "https" and source != "server_vpn" else None,
+            "tcp_ms": 21.3 if kind == "https" and source != "server_vpn" else None,
+            "tls_ms": 45.2 if kind == "https" and source != "server_vpn" else None,
+            "ttfb_ms": 64.8 if kind == "https" and source != "server_vpn" else None,
+            "total_ms": 188.4 if kind == "https" and reachable else None,
+        }
+
+    results = [item("server_direct", "icmp", "tv"),
+               item("server_direct", "dns", "internet"), item("tv", "dns", "internet")]
+    for source in ("server_direct", "server_vpn", "tv"):
+        for target in ("internet", "kinopub", "twitch", "youtube", "google"):
+            failed = source == "tv" and target == "youtube"
+            results.append(item(source, "https", target, not failed,
+                                None if failed else 401 if target == "twitch" else 200,
+                                "timeout" if failed else None))
+    return results
+
+
+@app.post("/api/v1/tv/diagnostics")
+def start_diagnostics():
+    global diagnostic_calls, diagnostic_started
+    diagnostic_calls = 0
+    diagnostic_started = datetime.now(UTC)
+    return JSONResponse(status_code=202, content={
+        "id": diagnostic_id, "state": "running", "started_at": diagnostic_started.isoformat(),
+        "finished_at": None, "results": [], "route_consistent": None,
+    })
+
+
+@app.get("/api/v1/tv/diagnostics/{operation_id}")
+def diagnostics_status(operation_id: str):
+    global diagnostic_calls
+    if operation_id != diagnostic_id or diagnostic_started is None:
+        return JSONResponse(status_code=404, content={"error": {"code": "operation_not_found"}})
+    diagnostic_calls += 1
+    results = diagnostic_results()
+    finished = diagnostic_calls >= 2
+    return {
+        "id": diagnostic_id, "state": "finished" if finished else "running",
+        "started_at": diagnostic_started.isoformat(),
+        "finished_at": datetime.now(UTC).isoformat() if finished else None,
+        "results": results if finished else results[:6],
+        "route_consistent": False if finished else None,
+    }
 
 
 if __name__ == "__main__":

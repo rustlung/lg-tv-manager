@@ -818,3 +818,41 @@ dialog p {
 .vpn-routing-row p { margin:.25rem 0 0; }
 .vpn-routing-row button { flex-shrink:0; }
 @media (max-width: 520px) { .vpn-routing-row { align-items:flex-start; flex-direction:column; } }
+
+.diagnostics-heading {gap:12px;flex-wrap:wrap}
+.diagnostics-heading .button {min-width:130px}
+.diagnostics-result-label {margin:20px 0 0;font-weight:650}
+.diagnostics-basic {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.diagnostics-basic-card h4 {margin:0 0 10px;font-size:1rem}
+.diagnostics-table-card {padding:8px 14px}
+.diagnostics-table {table-layout:fixed}
+.diagnostics-table th:first-child {width:20%}
+.diagnostics-table td,.diagnostics-table th {vertical-align:top;min-width:0;overflow-wrap:anywhere}
+.diagnostics-table th small {display:block;color:var(--muted);font-weight:400;margin-top:3px}
+.source-short {display:none}
+.diagnostics-detail {min-width:0}
+.diagnostics-detail summary {cursor:pointer;list-style:none;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;min-width:0}
+.diagnostics-detail summary::-webkit-details-marker {display:none}
+.diagnostics-detail summary::after {content:'Подробнее';color:var(--accent);font-size:.77rem;flex-basis:100%}
+.diagnostics-detail[open] summary::after {content:'Скрыть'}
+.diagnostics-detail summary:focus-visible {outline:3px solid var(--accent);outline-offset:3px;border-radius:4px}
+.diagnostics-source {display:none;color:var(--muted);font-size:.82rem}
+.diagnostics-outcome {font-size:.88rem}
+.diagnostics-outcome.online {color:var(--green)}
+.diagnostics-outcome.offline {color:var(--red)}
+.diagnostics-outcome.missing {color:var(--amber)}
+.diagnostics-code,.diagnostics-total,.diagnostics-error {color:var(--muted);font-size:.8rem}
+.diagnostics-error {color:var(--red)}
+.diagnostics-fields {grid-template-columns:minmax(0,1fr) minmax(0,1fr);margin:12px 0 4px;font-size:.8rem}
+.diagnostics-fields dd {overflow-wrap:anywhere}
+.diagnostics-route {margin:16px 0 0}
+@media (max-width:699px) {
+  .diagnostics-basic {grid-template-columns:minmax(0,1fr)}
+  .diagnostics-table-card {padding:0;background:transparent;border:0}
+  .diagnostics-table,.diagnostics-table tbody,.diagnostics-table tr,.diagnostics-table th,.diagnostics-table td {display:block;width:100%}
+  .diagnostics-table thead {display:none}
+  .diagnostics-table tr {background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:12px 16px;margin-bottom:12px}
+  .diagnostics-table tr>th:first-child {width:100%;border:0;padding:4px 0 8px;font-size:1rem;color:var(--text)}
+  .diagnostics-table td {border-top:1px solid var(--line);border-bottom:0;padding:10px 0}
+  .diagnostics-source {display:block;width:100%}
+}

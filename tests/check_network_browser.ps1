@@ -49,7 +49,11 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "Browser capture failed at $width px" }
         $state = $result | ConvertFrom-Json
         if ($state.width -ne $width -or $state.scrollWidth -gt $width -or
-            $state.active -ne 'network' -or $state.rxLines -lt 2 -or $state.txLines -lt 2) {
+            $state.active -ne 'network' -or $state.rxLines -lt 2 -or $state.txLines -lt 2 -or
+            -not $state.initial.empty -or -not $state.initial.checkEnabled -or
+            $state.diagnostics -ne 18 -or -not $state.finished -or
+            -not $state.routeChanged -or -not $state.twitch401 -or -not $state.expanded -or
+            $state.passiveRx -ne '4') {
             throw "Unexpected graph at $width px: $result"
         }
         Write-Output "$width px: $result; screenshot: $screenshot"

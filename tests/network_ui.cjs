@@ -19,7 +19,8 @@ const document = {
   createElement:() => ({textContent:''}),
 };
 const source = fs.readFileSync(path.join(root, 'app.js'), 'utf8')
-  .replace(/^import .*\n/, '')
+  .replace(/^import .*\n/gm, '')
+  .replace(/^const diagnostics = .*\n/m, '')
   .split("for (const item of document.querySelectorAll('.nav-item'))")[0];
 const context = vm.createContext({document, Intl, Date, console, setTimeout, clearTimeout});
 vm.runInContext(source + '\nglobalThis.hooks = {renderNetwork};', context);

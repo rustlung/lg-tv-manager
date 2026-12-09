@@ -20,9 +20,12 @@ def test_network_page_and_existing_navigation():
         for tab in ("home", "resources", "network", "vpn", "settings"):
             assert f'data-tab="{tab}"' in html
             assert f'id="panel-{tab}"' in html
-        for marker in ("network-details", "network-vpn-details", "chart-network-traffic"):
+        for marker in (
+            "network-details", "network-vpn-details", "chart-network-traffic",
+            "diagnostics-check", "diagnostics-state", "diagnostics-https-body",
+        ):
             assert f'id="{marker}"' in html
-        for asset in ("style.css", "app.js", "charts.js"):
+        for asset in ("style.css", "app.js", "charts.js", "diagnostics.js"):
             assert client.get(f"/static/{asset}").status_code == 200
         assert client.get("/healthz").json() == {"status": "ok"}
 
@@ -32,6 +35,17 @@ def test_network_frontend_partial_error_and_history():
     if node is None:
         pytest.skip("Node.js is unavailable")
     script = Path(__file__).with_name("network_ui.cjs")
+    result = subprocess.run(
+        [node, str(script)], capture_output=True, text=True, timeout=15, check=False
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_active_diagnostics_frontend():
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node.js is unavailable")
+    script = Path(__file__).with_name("diagnostics_ui.cjs")
     result = subprocess.run(
         [node, str(script)], capture_output=True, text=True, timeout=15, check=False
     )

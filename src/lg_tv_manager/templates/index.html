@@ -47,6 +47,19 @@
         <div class="section-heading"><div><span class="eyebrow">Последние 30 минут</span><h2>Сетевой трафик</h2></div></div>
         <div class="network-speed-grid"><article class="card metric-card"><div class="card-label">Приём · RX</div><div id="network-rx-value" class="metric-value">—</div><div class="metric-detail">Мбит/с</div></article><article class="card metric-card"><div class="card-label">Передача · TX</div><div id="network-tx-value" class="metric-value">—</div><div class="metric-detail">Мбит/с</div></article></div>
         <article class="card chart-card network-traffic-chart"><div class="chart-legend" aria-hidden="true"><span class="legend-rx">RX · приём</span><span class="legend-tx">TX · передача</span></div><div id="chart-network-traffic" class="chart" aria-live="polite"><p class="chart-empty">Загрузка истории…</p></div><p class="metric-foot">Скорость в Мбит/с рассчитана сервером по счётчикам интерфейса. Разрывы измерений остаются разрывами на графике.</p></article>
+        <div class="section-heading diagnostics-heading"><div><span class="eyebrow">По запросу</span><h2 id="diagnostics-title">Активная диагностика</h2></div><button id="diagnostics-check" class="button primary" type="button">Проверить</button></div>
+        <div id="diagnostics-state" class="notice" role="status">Проверка ещё не запускалась.</div>
+        <p id="diagnostics-meta" class="timestamp" hidden></p>
+        <div id="diagnostics-empty" class="card empty-state">Нажмите «Проверить», чтобы выполнить DNS, ICMP и HTTPS-проверки. Проверка не запускается автоматически.</div>
+        <div id="diagnostics-results" hidden>
+          <p id="diagnostics-result-label" class="muted diagnostics-result-label"></p>
+          <div class="section-heading"><div><span class="eyebrow">DNS и ICMP</span><h3>Проверки подключения</h3></div></div>
+          <div id="diagnostics-basic" class="diagnostics-basic"></div>
+          <div class="section-heading"><div><span class="eyebrow">HTTPS · HEAD</span><h3>Доступность сервисов</h3></div></div>
+          <div class="card diagnostics-table-card"><table class="diagnostics-table"><thead><tr><th scope="col">Ресурс</th><th scope="col"><span class="source-long">Сервер · Direct</span><span class="source-short">Direct</span></th><th scope="col"><span class="source-long">Сервер · SOCKS5</span><span class="source-short">SOCKS5</span></th><th scope="col"><span class="source-long">Телевизор</span><span class="source-short">TV</span></th></tr></thead><tbody id="diagnostics-https-body"></tbody></table></div>
+          <p id="diagnostics-route" class="notice diagnostics-route" role="status"></p>
+          <p class="metric-foot">Direct — прямой запрос домашнего сервера. SOCKS5 — запрос сервера через Xray; действующие правила Xray могут направить его вне VPN-туннеля. Запросы с ТВ учитывают действующие исключения SmartTwitch Direct и KinoPub CDN Direct. HTTP-ответ подтверждает сетевую доступность проверенного ресурса, но не полную работу сервиса. В ячейке указано полное время HTTPS-запроса, не пинг. TCP-фаза ТВ при прозрачном проксировании может не отражать задержку до удалённого ресурса.</p>
+        </div>
       </section>
       <section id="panel-vpn" class="panel" aria-labelledby="vpn-title" hidden>
         <div class="page-heading"><div><span class="eyebrow">Домашний шлюз</span><h1 id="vpn-title">VPN</h1><p class="muted">Выбор профиля для существующего Xray-шлюза</p></div><div id="vpn-controller" class="status-pill loading" role="status"><span class="status-dot"></span><span>Загрузка…</span></div></div>
