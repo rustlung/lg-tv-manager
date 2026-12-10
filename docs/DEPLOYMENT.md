@@ -62,6 +62,8 @@ EVENT_LOG_MAX_RECORDS=100
 
 ## 3. Сборка и запуск
 
+Ниже приведён базовый запуск без дополнительных Compose-файлов. Для текущего домашнего сервера с VPN Controller и мониторингом Developer Mode при обновлении используйте **все три файла**: `docker-compose.yml`, `docker-compose.vpn.yml`, `docker-compose.devmode.yml`. Команды и откат мониторинга приведены в [инструкции M8](DEVMODE_MONITORING.md).
+
 ```bash
 cd ~/services/lg-tv-manager
 docker compose config --quiet
@@ -93,14 +95,17 @@ M7.3 развёрнут и проверен владельцем на домаш
 
 ## 4. Эксплуатация и ограничения
 
+Команды для текущего развёртывания с обеими интеграциями:
+
 ```bash
-docker compose logs -f --tail=100
-docker compose restart
-docker compose stop
-docker compose up -d
+docker compose -f docker-compose.yml -f docker-compose.vpn.yml -f docker-compose.devmode.yml logs -f --tail=100 lg-tv-manager
+docker compose -f docker-compose.yml -f docker-compose.vpn.yml -f docker-compose.devmode.yml restart lg-tv-manager
+docker compose -f docker-compose.yml -f docker-compose.vpn.yml -f docker-compose.devmode.yml stop lg-tv-manager
+docker compose -f docker-compose.yml -f docker-compose.vpn.yml -f docker-compose.devmode.yml up -d --no-deps lg-tv-manager
 git pull --ff-only
-docker compose build
-docker compose up -d
+docker compose -f docker-compose.yml -f docker-compose.vpn.yml -f docker-compose.devmode.yml config --quiet
+docker compose -f docker-compose.yml -f docker-compose.vpn.yml -f docker-compose.devmode.yml build lg-tv-manager
+docker compose -f docker-compose.yml -f docker-compose.vpn.yml -f docker-compose.devmode.yml up -d --no-deps lg-tv-manager
 ```
 
 Запускайте команды обновления из каталога проекта. История метрик и журнал событий находятся в памяти одного worker и очищаются при перезапуске; эксплуатационные сообщения контейнера сохраняются Docker с ротацией `5m` × `3`. Healthcheck проверяет только FastAPI и не обращается к ТВ. Контейнер запускается с `init`, UID 10001, read-only root filesystem, без Linux capabilities и Docker Socket, с лимитами 512 MiB/1 CPU/128 PID.
