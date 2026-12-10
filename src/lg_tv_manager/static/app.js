@@ -74,8 +74,6 @@ function renderDevMode(data) {
     ['Последняя попытка', time(data?.last_attempt_at)],
     ['Результат', data?.last_result === 'success' ? 'Успешно' : data?.last_result === 'error' ? errors[data.error_code] || 'Ошибка' : 'Нет данных'],
     ['Последний успех', time(data?.last_success_at)],
-    ['Источник токена', data?.token_source === 'ssh' ? 'SSH' : data?.token_source === 'cache' ? 'Кеш' : 'Неизвестно'],
-    ['Остаток сессии', data?.remaining_seconds == null ? 'Нет данных' : uptime(data.remaining_seconds)],
   ]);
 }
 

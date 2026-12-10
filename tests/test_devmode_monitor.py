@@ -78,6 +78,7 @@ def test_missing_corrupt_stale_and_api(tmp_path):
         data = response.json()
         assert data["state"] == "stale"
         assert data["remaining_seconds"] is None
+        assert data["token_source"] == "unknown"
         assert data["schedule"] == "12:00"
         assert "session_token" not in data
 

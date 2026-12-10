@@ -17,8 +17,8 @@ vm.runInContext(render + '\nglobalThis.renderDevMode = renderDevMode;', context)
 const sample = {configured:true, schedule:'12:00', state:'success', last_result:'success', token_source:'cache', remaining_seconds:null};
 context.renderDevMode(sample);
 assert.match(notice.textContent, /успешна/);
-assert.equal(details['Источник токена'], 'Кеш');
-assert.equal(details['Остаток сессии'], 'Нет данных');
+assert.equal(details['Источник токена'], undefined);
+assert.equal(details['Остаток сессии'], undefined);
 context.renderDevMode({...sample, state:'error', last_result:'error', error_code:'service_failed'});
 assert.match(notice.textContent, /ошибк/);
 assert.match(details['Результат'], /отклонил/);
