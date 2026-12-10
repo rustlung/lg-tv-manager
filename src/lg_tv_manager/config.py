@@ -39,6 +39,10 @@ class Settings(BaseSettings):
     vpn_socket_path: Path = Path("/run/lg-tv-vpn/controller.sock")
     vpn_connect_timeout_seconds: float = Field(default=2, gt=0, le=10)
     vpn_request_timeout_seconds: float = Field(default=10, gt=0, le=45)
+    devmode_monitor_enabled: bool = False
+    devmode_state_path: Path = Path("/run/lg-tv-devmode-state/state.json")
+    devmode_schedule: str = "Ежедневно в 12:00 (время сервера)"
+    devmode_stale_hours: int = Field(default=36, ge=24, le=168)
     managed_apps: dict[str, str] = Field(
         default_factory=lambda: {
             "com.tbsniller.smarttwitchwebostv.m1": "SmartTwitch Legacy",

@@ -798,6 +798,9 @@ dialog p {
   font-size:.85rem;
 }
 .event-list {list-style:none;padding:0;margin:0}
+.devmode-card h3 {margin:0 0 12px;font-size:1rem}
+.devmode-card .notice {margin-bottom:14px}
+.devmode-card .detail-list dd {overflow-wrap:anywhere}
 .event-list li {display:grid;gap:3px;padding:12px 0;border-bottom:1px solid var(--line);font-size:.87rem}
 .event-list li:last-child {border-bottom:0}
 .event-list span,.event-list time {color:var(--muted);overflow-wrap:anywhere}

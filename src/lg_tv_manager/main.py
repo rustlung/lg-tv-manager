@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict
 
 from lg_tv_manager.active_diagnostics import ActiveDiagnostics
 from lg_tv_manager.config import Settings
+from lg_tv_manager.devmode_monitor import DevModeStatus, read_devmode_status
 from lg_tv_manager.events import EventLog, EventsResponse
 from lg_tv_manager.infrastructure.ssh import SshDiagnostics
 from lg_tv_manager.infrastructure.webos import WebOsCli
@@ -133,6 +134,15 @@ def create_app(
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.get("/api/v1/devmode/renewal", response_model=DevModeStatus)
+    async def devmode_renewal():
+        return read_devmode_status(
+            settings.devmode_monitor_enabled,
+            settings.devmode_state_path,
+            settings.devmode_schedule,
+            settings.devmode_stale_hours,
+        )
 
     @app.get("/api/v1/tv/status")
     async def status(request: Request):

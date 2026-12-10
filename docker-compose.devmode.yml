@@ -1,0 +1,9 @@
+services:
+  lg-tv-manager:
+    environment:
+      DEVMODE_MONITOR_ENABLED: "true"
+    volumes:
+      - type: bind
+        source: ${DEVMODE_STATE_SOURCE:-/home/rustlung/state/lg-tv-devmode}
+        target: /run/lg-tv-devmode-state
+        read_only: true

@@ -55,6 +55,30 @@ function renderStatus(info) {
   setText('setting-webos', info?.info?.webos_version || '—');
 }
 
+function renderDevMode(data) {
+  const notice = $('devmode-notice');
+  const messages = {
+    not_configured:'Мониторинг автоматического продления не настроен',
+    unavailable:'Нет данных о продлении · проверьте файл состояния',
+    stale:'Данные о продлении устарели',
+    error:'Последняя попытка продления завершилась ошибкой',
+    success:'Последняя попытка продления успешна',
+  };
+  const kind = data?.state || 'unavailable';
+  notice.className = `notice ${kind === 'success' ? 'fresh' : kind === 'error' || kind === 'stale' ? 'error' : 'loading'}`;
+  notice.textContent = data ? messages[kind] : 'Не удалось получить состояние мониторинга';
+  const errors = {script_failed:'Скрипт завершился с ошибкой', service_failed:'Сервис отклонил продление', invalid_response:'Нет подтверждения от сервиса'};
+  rows('devmode-details', [
+    ['Автоматическое продление', data == null ? 'Неизвестно' : data.configured ? 'Настроено' : 'Не настроено'],
+    ['Расписание', data?.schedule || '—'],
+    ['Последняя попытка', time(data?.last_attempt_at)],
+    ['Результат', data?.last_result === 'success' ? 'Успешно' : data?.last_result === 'error' ? errors[data.error_code] || 'Ошибка' : 'Нет данных'],
+    ['Последний успех', time(data?.last_success_at)],
+    ['Источник токена', data?.token_source === 'ssh' ? 'SSH' : data?.token_source === 'cache' ? 'Кеш' : 'Неизвестно'],
+    ['Остаток сессии', data?.remaining_seconds == null ? 'Нет данных' : uptime(data.remaining_seconds)],
+  ]);
+}
+
 function renderMetrics(metrics) {
   state.metrics = metrics;
   const fresh = metrics?.is_fresh && metrics?.ram && metrics?.swap;
@@ -344,6 +368,7 @@ async function loadData() {
   const tab = state.tab;
   if (tab === 'vpn') { await loadVpn(); return; }
   if (tab === 'network') { await loadNetwork(); return; }
+  if (tab === 'home') renderDevMode(await getOptional('/api/v1/devmode/renewal'));
   renderStatus(await getOptional('/api/v1/tv/status'));
   if (document.hidden || state.tab !== tab) return;
   renderMetrics(await getOptional('/api/v1/tv/metrics'));
